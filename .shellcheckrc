@@ -1,0 +1,6 @@
+# Configurazione di shellcheck (anche per controlli.yml).
+# I file caricati con "." si cercano accanto allo script che li carica.
+source-path=SCRIPTDIR
+external-sources=true
+# SC2088: i messaggi mostrano "~/..." apposta, come testo da leggere; i percorsi veri usano $HOME.
+disable=SC2088

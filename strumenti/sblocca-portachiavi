@@ -1,0 +1,59 @@
+#!/bin/bash
+# sblocca-portachiavi — sblocca il portachiavi del desktop ("login", gnome-keyring) da un terminale
+# qualsiasi, anche in ssh, senza la finestra "Sblocca portachiavi" sullo schermo del PC.
+# Installato in ~/.local/bin da agents-linux-setup (sezione accesso-remoto).
+#
+# PERCHE': con l'accesso automatico la password non viene mai digitata, quindi il portachiavi resta
+# bloccato e chi ci tiene i segreti non li legge: gh ("token invalid"), i browser (password salvate),
+# VS Code (account). La finestra di sblocco compare sul PC: da remoto nessuno puo' rispondere.
+# ssh e sudo non c'entrano: usano la password di sistema, non il portachiavi.
+#
+# USO:  sblocca-portachiavi          chiede la password (non si vede mentre scrivi) e sblocca
+#       sblocca-portachiavi --check  dice solo se e' bloccato
+# La password passa per stdin a python, mai sulla riga di comando (non compare in `ps`).
+# Usa l'interfaccia interna di gnome-keyring UnlockWithMasterPassword (la stessa di Seahorse).
+set -euo pipefail
+
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+COLLECTION=/org/freedesktop/secrets/collection/login
+
+is_locked() {
+    busctl --user get-property org.freedesktop.secrets "$COLLECTION" org.freedesktop.Secret.Collection Locked 2>/dev/null | grep true >/dev/null
+}
+
+if [ "${1:-}" = "--check" ]; then
+    if is_locked; then echo "🔒 Portachiavi bloccato"; exit 1; else echo "🔓 Portachiavi sbloccato"; exit 0; fi
+fi
+
+if ! is_locked; then
+    echo "🔓 Portachiavi gia' sbloccato."
+    exit 0
+fi
+
+read -rsp "Password di $(id -un) per il portachiavi: " PW
+echo
+printf '%s' "$PW" | python3 -c '
+import sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+pw = sys.stdin.buffer.read()
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+session = bus.call_sync("org.freedesktop.secrets", "/org/freedesktop/secrets", "org.freedesktop.Secret.Service",
+                        "OpenSession", GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))),
+                        GLib.VariantType("(vo)"), 0, -1, None).unpack()[1]
+try:
+    bus.call_sync("org.freedesktop.secrets", "/org/freedesktop/secrets",
+                  "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface", "UnlockWithMasterPassword",
+                  GLib.Variant("(o(oayays))", (sys.argv[1], (session, b"", pw, "text/plain"))),
+                  None, 0, -1, None)
+except GLib.Error as e:
+    sys.exit("❌ Non sbloccato: " + ("password sbagliata" if "invalid" in e.message else e.message))
+' "$COLLECTION"
+unset PW
+
+if is_locked; then
+    echo "❌ Il portachiavi risulta ancora bloccato."
+    exit 1
+fi
+echo "🔓 Portachiavi sbloccato: gh, browser e VS Code ritrovano i loro segreti."

@@ -1,0 +1,19 @@
+# Letto dalle sessioni X all'accesso (/etc/X11/Xsession.d/40x11-common_xsessionrc), prima del desktop.
+# Con il "linger" attivo (serve alla sessione tmux che parte all'accensione) il gestore dei servizi
+# dell'utente sopravvive all'uscita da GNOME e ne tiene l'ambiente: SESSION_MANAGER dice a
+# xfce4-session (e agli altri desktop X11) che c'e' gia' un gestore di sessione, e la sessione si
+# chiude subito ("Another session manager is already running"), riportando alla schermata di accesso.
+# Per ogni sessione X11 che non e' GNOME si toglie quello che GNOME ha lasciato.
+case ":${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}:" in
+    *:GNOME:*|*:ubuntu:*|*:ubuntu-xorg:*|*:gnome:*|*:gnome-xorg:*) ;;
+    *)
+        unset SESSION_MANAGER GNOME_SETUP_DISPLAY WAYLAND_DISPLAY
+        systemctl --user unset-environment SESSION_MANAGER GNOME_SETUP_DISPLAY WAYLAND_DISPLAY \
+            XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP 2>/dev/null || true
+        # GNOME chiuso lascia il socket wayland-0 orfano: gli snap (Firefox) lo vedono, scelgono
+        # Wayland e non si aprono ("cannot open display"). Si toglie solo se GNOME non gira.
+        if ! pgrep -u "$(id -u)" -x gnome-shell >/dev/null 2>&1; then
+            rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wayland-0" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wayland-0.lock"
+        fi
+        ;;
+esac

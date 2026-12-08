@@ -1,0 +1,44 @@
+# Controlli degli script: sintassi (bash -n) e shellcheck su tutti gli script bash del repository,
+# compresi quelli senza estensione in strumenti/ (riconosciuti dalla prima riga). Il blocco per
+# ~/.xsessionrc e' un frammento sh senza "#!": si controlla come sh.
+name: Controlli
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  script:
+    name: bash -n e shellcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: bash -n
+        run: |
+          set -euo pipefail
+          git ls-files -z | while IFS= read -r -d '' f; do
+            if head -n1 "$f" | grep -qE '^#!.*(bash|/sh)'; then
+              echo "bash -n $f"
+              bash -n "$f"
+            fi
+          done
+          sh -n desktop/xfce/xsessionrc
+      - name: shellcheck
+        run: |
+          set -euo pipefail
+          command -v shellcheck >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }
+          shellcheck --version | head -2
+          files=()
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -qE '^#!.*(bash|/sh)' && files+=("$f")
+          done < <(git ls-files -z)
+          shellcheck -x "${files[@]}"
+          shellcheck --shell=sh desktop/xfce/xsessionrc

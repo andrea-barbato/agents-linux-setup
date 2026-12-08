@@ -1,0 +1,157 @@
+#!/bin/bash
+# desktop-remoto — desktop leggero (XFCE) su VNC per un PC senza schermo, SPENTO finche' non serve.
+# Installato in ~/.local/bin da agents-linux-setup (sezione desktop-remoto). Niente sudo.
+#
+# Xvnc ascolta solo su 127.0.0.1 (nessuna porta aperta sulla rete): ci si arriva con un tunnel ssh,
+# attraverso Twingate. Gira come servizio utente systemd, mai all'avvio: lo accendi tu e si spegne da
+# solo dopo qualche ora (8 di serie) se te lo dimentichi. Serve per le prove con il browser "con la
+# finestra", per fare l'accesso all'estensione Claude in Chrome e simili.
+#
+# USO:  desktop-remoto on [--ore N]   accende (spegnimento automatico dopo N ore, 8 di serie)
+#       desktop-remoto off            spegne
+#       desktop-remoto stato          acceso o spento, e come collegarsi
+#       desktop-remoto password       sceglie la password VNC (non si vede mentre scrivi)
+# Variabili: DESKTOP_REMOTO_DISPLAY (5: schermo :5, porta 5905), DESKTOP_REMOTO_GEOMETRIA (1920x1080).
+# I programmi lanciati da un terminale (anche da un agent) vanno sul desktop remoto con DISPLAY=:5.
+set -euo pipefail
+USER="${USER:-$(id -un)}"
+
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/desktop-remoto"
+PASSWD="$CONF_DIR/passwd"
+NUM="${DESKTOP_REMOTO_DISPLAY:-5}"
+PORTA=$((5900 + NUM))
+GEOMETRIA="${DESKTOP_REMOTO_GEOMETRIA:-1920x1080}"
+UNIT=desktop-remoto.service
+UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+
+acceso() { systemctl --user is-active --quiet "$UNIT"; }
+in_ascolto() { ss -ltnH "( sport = :$PORTA )" 2>/dev/null | grep . >/dev/null; }
+
+come_collegarsi() {
+    cat <<EOF
+Come collegarsi (dal tuo PC, con il client Twingate collegato):
+  1. tunnel:  ssh -N -L $PORTA:127.0.0.1:$PORTA $USER@<alias Twingate di $(hostname -s)>   (lascialo aperto)
+     poi un client VNC su localhost:$PORTA (Remmina: protocollo VNC, server localhost:$PORTA)
+  2. oppure solo Remmina: profilo VNC, server 127.0.0.1:$PORTA; scheda "Tunnel SSH": attivo,
+     server <alias Twingate>:22, utente $USER, autenticazione con la chiave ssh
+  Password: quella scelta con "desktop-remoto password".
+  Da un terminale di questo PC i programmi grafici vanno li' con DISPLAY=:$NUM.
+  Quando hai finito: desktop-remoto off
+EOF
+}
+
+cmd_password() {
+    command -v vncpasswd >/dev/null 2>&1 || { echo "❌ manca vncpasswd (pacchetto tigervnc-tools o tigervnc-standalone-server)."; exit 1; }
+    [ -t 0 ] || { echo "❌ Serve un terminale: la password si scrive a mano."; exit 1; }
+    mkdir -p "$CONF_DIR"
+    chmod 700 "$CONF_DIR"
+    echo "Password per il desktop remoto (da 6 a 8 caratteri; alla domanda sulla password view-only rispondi n)."
+    umask 077
+    vncpasswd "$PASSWD"
+    chmod 600 "$PASSWD"
+    echo "✅ Password salvata in $PASSWD (cifrata nel formato di VNC, leggibile solo da te)."
+}
+
+scrivi_unita() {  # $1 ore
+    local tmp
+    mkdir -p "$(dirname "$UNIT_FILE")"
+    tmp="$(mktemp)"
+    cat > "$tmp" <<EOF
+# Scritto da desktop-remoto (agents-linux-setup). Non va abilitato all'avvio: lo accende "desktop-remoto on".
+[Unit]
+Description=Desktop remoto XFCE su VNC (solo 127.0.0.1:$PORTA)
+
+[Service]
+Type=simple
+ExecStart=$SELF _sessione
+KillMode=control-group
+TimeoutStopSec=15
+# si spegne da solo se te lo dimentichi acceso
+RuntimeMaxSec=${1}h
+EOF
+    if [ -f "$UNIT_FILE" ] && cmp -s "$tmp" "$UNIT_FILE"; then
+        rm -f "$tmp"
+    else
+        mv "$tmp" "$UNIT_FILE"
+        systemctl --user daemon-reload
+    fi
+}
+
+cmd_on() {
+    local ore=8
+    if [ "${1:-}" = "--ore" ]; then
+        ore="${2:-}"
+        if ! [[ "$ore" =~ ^[0-9]+$ ]] || [ "$ore" -lt 1 ]; then echo "❌ --ore vuole un numero di ore"; exit 2; fi
+    fi
+    command -v Xvnc >/dev/null 2>&1 || { echo "❌ manca Xvnc: ./setup.sh --sezione desktop-remoto (o l'admin: sudo apt install tigervnc-standalone-server)"; exit 1; }
+    command -v xfce4-session >/dev/null 2>&1 || { echo "❌ manca XFCE: ./setup.sh --sezione desktop-remoto"; exit 1; }
+    if [ ! -s "$PASSWD" ]; then
+        echo "Prima serve una password per il desktop remoto."
+        cmd_password
+    fi
+    scrivi_unita "$ore"
+    if acceso; then
+        echo "✅ Desktop remoto gia' acceso (schermo :$NUM, 127.0.0.1:$PORTA)."
+    else
+        systemctl --user start "$UNIT"
+        for _ in $(seq 30); do in_ascolto && break; sleep 0.5; done
+        if in_ascolto; then
+            echo "✅ Desktop remoto acceso: schermo :$NUM, 127.0.0.1:$PORTA (si spegne da solo tra $ore ore)."
+        else
+            echo "❌ Non risponde: journalctl --user -u $UNIT -n 30"
+            exit 1
+        fi
+    fi
+    [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = yes ] \
+        || echo "⚠️ Linger non attivo: chiudendo la sessione ssh il desktop si spegne (loginctl enable-linger $USER)."
+    come_collegarsi
+}
+
+cmd_off() {
+    if acceso; then
+        systemctl --user stop "$UNIT"
+        echo "✅ Desktop remoto spento."
+    else
+        echo "✅ Desktop remoto gia' spento."
+    fi
+}
+
+cmd_stato() {
+    if acceso; then
+        echo "🟢 Desktop remoto ACCESO: schermo :$NUM, 127.0.0.1:$PORTA$(in_ascolto || echo ' (ma la porta non risponde)')."
+        come_collegarsi
+    else
+        echo "⚪ Desktop remoto spento (desktop-remoto on per accenderlo)."
+    fi
+    [ -s "$PASSWD" ] || echo "ℹ️ Password non ancora scelta (desktop-remoto password)."
+}
+
+# lanciato dal servizio: X virtuale + sessione XFCE; uscendo spegne anche Xvnc
+cmd_sessione() {
+    local xpid
+    [ -e "/tmp/.X$NUM-lock" ] && { echo "Lo schermo :$NUM e' gia' in uso (/tmp/.X$NUM-lock)." >&2; exit 1; }
+    Xvnc ":$NUM" -localhost -interface 127.0.0.1 -rfbport "$PORTA" -SecurityTypes VncAuth \
+        -rfbauth "$PASSWD" -geometry "$GEOMETRIA" -depth 24 -AlwaysShared -desktop "$(hostname -s)" &
+    xpid=$!
+    for _ in $(seq 40); do
+        [ -S "/tmp/.X11-unix/X$NUM" ] && break
+        kill -0 "$xpid" 2>/dev/null || { echo "Xvnc non e' partito." >&2; exit 1; }
+        sleep 0.25
+    done
+    export DISPLAY=":$NUM" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE
+    unset WAYLAND_DISPLAY SESSION_MANAGER
+    dbus-run-session -- xfce4-session || true
+    kill "$xpid" 2>/dev/null || true
+    wait "$xpid" 2>/dev/null || true
+}
+
+case "${1:-stato}" in
+    on) shift; cmd_on "$@" ;;
+    off) cmd_off ;;
+    stato|status) cmd_stato ;;
+    password) cmd_password ;;
+    _sessione) cmd_sessione ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$SELF" ;;
+    *) echo "Uso: desktop-remoto on [--ore N]|off|stato|password"; exit 2 ;;
+esac
