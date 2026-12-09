@@ -1,5 +1,7 @@
 # agents-linux-setup
 
+Italiano · [English](README.en.md)
+
 Prepara un PC Ubuntu (22.04, 24.04, 26.04) o una derivata (Xubuntu, Linux Mint 21/22): aggiornamenti e
 strumenti di base, desktop XFCE in stile Ubuntu, browser, tmux, protezioni contro la memoria esaurita,
 accesso remoto con ssh e Twingate, agent da terminale (Claude Code, Codex, agy, Copilot CLI) e i
