@@ -143,7 +143,10 @@ esiste()    { [ -f "$(file_pc "$1")" ]; }
 carica() {
     local f riga k v fw tenuti=()
     f="$(file_pc "$1")"
-    id_valido "$1" && [ -f "$f" ] || { err "There is no PC \"$1\" (remote-pcs list)." "Non c'e' un PC \"$1\" (remote-pcs list)."; return 1; }
+    if ! id_valido "$1" || [ ! -f "$f" ]; then
+        err "There is no PC \"$1\" (remote-pcs list)." "Non c'e' un PC \"$1\" (remote-pcs list)."
+        return 1
+    fi
     P_ID="$1" P_NOME="$1" P_HOST="" P_UTENTE="" P_PORTA=22 P_VIA=direct P_VPN="" P_PREFISSO="" P_FWD=()
     while IFS= read -r riga || [ -n "$riga" ]; do
         k="${riga%%=*}" v="${riga#*=}"
