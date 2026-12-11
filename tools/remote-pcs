@@ -1,0 +1,1191 @@
+#!/bin/bash
+# remote-pcs — icone per lavorare su un altro PC: un clic apre un terminale gia' collegato con ssh,
+# dentro il tmux di quel PC, con le porte inoltrate scelte da un menu. Lo installa agents-linux-setup
+# (sezione remote-access, ruolo pc) in ~/.local/bin; guida in docs/remote-pcs.md (docs/remote-pcs.en.md).
+#
+#   remote-pcs                     menu: aggiungi o togli un PC, porte, elenco (e' l'icona "PC remoti")
+#   remote-pcs add [INDIRIZZO]     aggiunge un PC e la sua icona. INDIRIZZO: nome, IP, utente@nome,
+#                                  nome:porta o ssh://utente@nome:porta. Senza opzioni chiede tutto.
+#       --name NOME  --user UTENTE  --port PORTA_SSH  --via twingate|tailscale|wireguard|vpn|direct
+#       --vpn CONNESSIONE (di NetworkManager, per wireguard e vpn)  --prefix 1-5  --no-test
+#   remote-pcs remove PC           toglie il PC e la sua icona
+#   remote-pcs list                i PC, come ci si arriva e le porte
+#   remote-pcs connect PC          quello che lanciano le icone: accende il collegamento, poi ssh
+#   remote-pcs ports PC            menu delle porte (anche Ctrl+Alt+P nella finestra del PC, o tasto
+#                                  destro sull'icona → Porte inoltrate)
+#   remote-pcs ports PC list | add PORTA_SUL_PC [PORTA_QUI] | remove PORTA_QUI | prefix [1-5]
+#   remote-pcs refresh             riscrive ssh, icone e file di kitty dall'elenco salvato
+#   remote-pcs paste-image PC      per Ctrl+V nelle finestre: un'immagine degli appunti va sul PC
+#
+# Ogni PC e' anche un nome di ssh: "ssh casa" funziona da qualsiasi terminale, con le stesse porte.
+# I blocchi stanno in ~/.ssh/remote-pcs.conf, che ~/.ssh/config include in cima; il resto di
+# ~/.ssh/config non si tocca. L'elenco sta in ~/.config/remote-pcs/ (un file per PC), le icone in
+# ~/.local/share/applications (remote-pcs-<pc>.desktop, piu' "PC remoti").
+#
+# Porte: si aprono solo su localhost di questo PC (chi e' in rete con te non le vede). Con la cifra
+# davanti (prefix) 2, la 9000 del PC qui e' la 29000: tieni aperti piu' PC e i server di qui insieme.
+# Senza cifra resta lo stesso numero. Le porte sotto 1024 qui diventano +10000 (senza root non si
+# aprono), quelle da 10000 in su restano uguali.
+# Con la finestra del PC aperta, una porta aggiunta o tolta cambia subito: la finestra e' la
+# connessione principale di ssh (ControlMaster) e le richieste passano da li'. Chiusa la finestra si
+# chiudono anche le porte; la volta dopo si riaprono quelle salvate.
+#
+# Le finestre sono di kitty (~/.local/kitty.app, lo installa il setup): quello che copi col mouse nel
+# tmux del PC arriva negli appunti di qui (OSC 52) e Ctrl+V con un'immagine negli appunti la manda sul
+# PC e ne incolla il percorso (Claude Code la allega). Senza kitty si usa il terminale del desktop.
+#
+# Lingua dei messaggi: quella scelta nel setup (lingua= in ~/.config/agents-linux-setup/scelte), o
+# LINUX_SETUP_LANG=en|it, se no quella del sistema.
+set -uo pipefail
+
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
+SE="$(readlink -f "${BASH_SOURCE[0]}")"
+CONF_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATI="$CONF_HOME/remote-pcs"
+SSH_DIR="$HOME/.ssh"
+SSH_CONF="$SSH_DIR/config"
+SSH_INCLUSO="$SSH_DIR/remote-pcs.conf"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+KITTY_DIR="$CONF_HOME/kitty"
+KITTY_CONF="$KITTY_DIR/remote-pcs.conf"
+# niente "-" nel nome del kitten: kitty 0.21 lo cambia in "_"
+KITTEN="$KITTY_DIR/remote_pcs_paste.py"
+# nome fisso: kitty lo cerca nella sua cartella (paste_actions filter)
+PASTE_FILTER="$KITTY_DIR/paste-actions.py"
+SCRITTO="Scritto da remote-pcs (agents-linux-setup): \"remote-pcs refresh\" lo riscrive."
+VIE=(twingate tailscale wireguard vpn direct)
+TITOLO="$(t "Remote PCs" "PC remoti")"
+TASTO_PORTE="ctrl+alt+p"
+
+# ssh legge la configurazione della home vera (quella di /etc/passwd), non di $HOME: se $HOME e'
+# un'altra cartella (prove, ambienti separati) gli si passa quella di $HOME
+SSH=(ssh)
+[ "$HOME" = "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)" ] || SSH=(ssh -F "$SSH_CONF")
+
+err() { echo "❌ $(t "$@")" >&2; }
+die() { err "$@"; exit 1; }
+ha()  { command -v "$1" >/dev/null 2>&1; }
+
+# ---------- controlli dei valori ----------
+# Tutto quello che finisce in ~/.ssh e nelle icone passa da qui: niente a capo, spazi o caratteri
+# che cambierebbero il senso di una riga.
+id_valido()       { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]; }
+host_valido()     { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ ]] && [[ "$1" != -* ]] && [ ${#1} -le 253 ]; }
+utente_valido()   { [[ "$1" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]{0,31}$ ]]; }
+porta_valida()    { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+via_valida()      { [[ " ${VIE[*]} " == *" $1 "* ]]; }
+prefisso_valido() { [[ "$1" =~ ^[1-5]?$ ]]; }
+# inoltro: QUI:DESTINAZIONE:PORTA_SUL_PC, come -L di ssh (DESTINAZIONE IPv6 tra [ ])
+inoltro_valido() {
+    [[ "$1" =~ ^([0-9]{1,5}):(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+):([0-9]{1,5})$ ]] || return 1
+    # porta_valida usa un'altra regex, che cambia BASH_REMATCH: prima si copiano le due porte
+    local qui="${BASH_REMATCH[1]}" sulpc="${BASH_REMATCH[3]}"
+    porta_valida "$qui" && porta_valida "$sulpc"
+}
+fw_qui()   { echo "${1%%:*}"; }
+fw_sulpc() { echo "${1##*:}"; }
+fw_dest()  { echo "${1#*:}"; }                           # DESTINAZIONE:PORTA, per LocalForward
+fw_host()  { local r="${1#*:}"; echo "${r%:*}"; }
+
+# testo libero (nome dell'icona, connessione di NetworkManager): senza caratteri di controllo, corto
+pulisci() { local s; s="$(printf '%s' "$1" | tr -d '\000-\037\177')"; s="${s#"${s%%[![:space:]]*}"}"; printf '%s' "${s:0:60}"; }
+
+# nome → nome per ssh e per i file: minuscole, cifre e trattini
+slug() {
+    local s
+    s="$(printf '%s' "$1" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null)" || s="$1"
+    s="$(printf '%s' "$s" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | tr -s '-')"
+    s="${s#-}"; s="${s:0:31}"; s="${s%-}"
+    printf '%s' "${s:-pc}"
+}
+
+# analizza_indirizzo TESTO → A_UTENTE A_HOST A_PORTA (vuoti se mancano); 1 se non va
+analizza_indirizzo() {
+    local s="$1" hp resto
+    A_UTENTE="" A_HOST="" A_PORTA=""
+    s="${s//[[:space:]]/}"
+    [[ "$s" == *://* ]] && s="${s#*://}"
+    s="${s%%/*}"
+    if [[ "$s" == *@* ]]; then A_UTENTE="${s%@*}"; hp="${s##*@}"; else hp="$s"; fi
+    if [[ "$hp" == \[* ]]; then
+        A_HOST="${hp#\[}"; A_HOST="${A_HOST%%]*}"
+        resto="${hp#*]}"
+        case "$resto" in "") ;; :*) A_PORTA="${resto#:}" ;; *) return 1 ;; esac
+    elif [[ "$hp" == *:*:* ]]; then
+        A_HOST="$hp"
+    elif [[ "$hp" == *:* ]]; then
+        A_HOST="${hp%:*}"; A_PORTA="${hp##*:}"
+    else
+        A_HOST="$hp"
+    fi
+    [ -n "$A_HOST" ] && host_valido "$A_HOST" || return 1
+    [ -z "$A_UTENTE" ] || utente_valido "$A_UTENTE" || return 1
+    [ -z "$A_PORTA" ] || porta_valida "$A_PORTA" || return 1
+}
+
+descrivi_via() {
+    case "$1" in
+        twingate) echo "Twingate" ;; tailscale) echo "Tailscale" ;; wireguard) echo "WireGuard" ;;
+        vpn) echo "VPN" ;; direct) t "direct network" "rete diretta" ;; *) echo "$1" ;;
+    esac
+}
+
+# ---------- elenco dei PC ----------
+file_pc()   { echo "$DATI/$1.conf"; }
+elenco_id() { local f; for f in "$DATI"/*.conf; do [ -f "$f" ] && basename "$f" .conf; done; return 0; }
+esiste()    { [ -f "$(file_pc "$1")" ]; }
+
+# carica PC → P_ID P_NOME P_HOST P_UTENTE P_PORTA P_VIA P_VPN P_PREFISSO P_FWD
+carica() {
+    local f riga k v fw tenuti=()
+    f="$(file_pc "$1")"
+    id_valido "$1" && [ -f "$f" ] || { err "There is no PC \"$1\" (remote-pcs list)." "Non c'e' un PC \"$1\" (remote-pcs list)."; return 1; }
+    P_ID="$1" P_NOME="$1" P_HOST="" P_UTENTE="" P_PORTA=22 P_VIA=direct P_VPN="" P_PREFISSO="" P_FWD=()
+    while IFS= read -r riga || [ -n "$riga" ]; do
+        k="${riga%%=*}" v="${riga#*=}"
+        case "$k" in
+            name) P_NOME="$(pulisci "$v")" ;; host) P_HOST="$v" ;; user) P_UTENTE="$v" ;; port) P_PORTA="$v" ;;
+            via) P_VIA="$v" ;; vpn) P_VPN="$(pulisci "$v")" ;; prefix) P_PREFISSO="$v" ;; forward) P_FWD+=("$v") ;;
+        esac
+    done < "$f"
+    # un file cambiato a mano male: meglio fermarsi che scrivere righe strane in ~/.ssh
+    if ! host_valido "$P_HOST" || { [ -n "$P_UTENTE" ] && ! utente_valido "$P_UTENTE"; } || ! porta_valida "$P_PORTA" \
+            || ! via_valida "$P_VIA" || ! prefisso_valido "$P_PREFISSO"; then
+        err "$f is not valid: fix it or remove it (remote-pcs remove $1)." "$f non e' valido: correggilo o toglilo (remote-pcs remove $1)."
+        return 1
+    fi
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+        if inoltro_valido "$fw"; then tenuti+=("$fw"); else err "$f: invalid forward, skipped: $fw" "$f: inoltro non valido, saltato: $fw"; fi
+    done
+    P_FWD=(${tenuti[@]+"${tenuti[@]}"})
+    return 0
+}
+
+salva() {
+    local tmp fw
+    mkdir -p "$DATI" && chmod 700 "$DATI"
+    tmp="$(mktemp "$DATI/.nuovo.XXXXXX")" || return 1
+    {
+        echo "# A PC of remote-pcs: change it with remote-pcs (ports, remove, add)."
+        echo "name=$P_NOME"
+        echo "host=$P_HOST"
+        echo "user=$P_UTENTE"
+        echo "port=$P_PORTA"
+        echo "via=$P_VIA"
+        echo "vpn=$P_VPN"
+        echo "prefix=$P_PREFISSO"
+        for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do echo "forward=$fw"; done
+    } > "$tmp" && mv "$tmp" "$(file_pc "$P_ID")"
+}
+
+# ---------- porte: numero qui ----------
+# porta_qui PORTA_SUL_PC [PREFISSO] — dove si apre qui
+porta_qui() {
+    local p="$1" pre="${2-$P_PREFISSO}"
+    if [ "$p" -ge 10000 ]; then echo "$p"
+    elif [ -n "$pre" ]; then echo $((pre * 10000 + p))
+    elif [ "$p" -lt 1024 ]; then echo $((p + 10000))
+    else echo "$p"; fi
+}
+
+# ---------- ~/.ssh ----------
+genera_ssh() {
+    local id fw
+    echo "# $SCRITTO"
+    echo "# Un blocco per PC; ~/.ssh/config lo include in cima (Include remote-pcs.conf)."
+    for id in $(elenco_id); do
+        carica "$id" 2>/dev/null || continue
+        echo
+        echo "# $P_NOME ($(LINGUA=en descrivi_via "$P_VIA"))"
+        echo "Host $P_ID"
+        echo "    HostName $P_HOST"
+        [ -z "$P_UTENTE" ] || echo "    User $P_UTENTE"
+        [ "$P_PORTA" = 22 ] || echo "    Port $P_PORTA"
+        echo "    ControlPath ~/.ssh/remote-pcs-%C"
+        echo "    ServerAliveInterval 30"
+        echo "    ServerAliveCountMax 3"
+        echo "    ExitOnForwardFailure no"
+        for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+            echo "    LocalForward $(fw_qui "$fw") $(fw_dest "$fw")"
+        done
+    done
+}
+
+assicura_include() {
+    local conf tmp
+    conf="$(readlink -f "$SSH_CONF" 2>/dev/null || echo "$SSH_CONF")"
+    [ -f "$conf" ] || { touch "$conf" && chmod 600 "$conf"; }
+    grep -qxF 'Include remote-pcs.conf' "$conf" && return 0
+    [ -s "$conf" ] && [ ! -e "$conf.before-remote-pcs" ] && cp -p "$conf" "$conf.before-remote-pcs"
+    tmp="$(mktemp "$(dirname "$conf")/.config.XXXXXX")" || return 1
+    {
+        echo "# remote-pcs: the PCs added with remote-pcs. It must stay before any Host."
+        echo "Include remote-pcs.conf"
+        echo
+        cat "$conf"
+    } > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$conf"
+}
+
+scrivi_ssh() {
+    local tmp
+    mkdir -p "$SSH_DIR" && chmod 700 "$SSH_DIR"
+    tmp="$(mktemp "$SSH_DIR/.remote-pcs.XXXXXX")" || return 1
+    ( genera_ssh ) > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$SSH_INCLUSO" || return 1
+    assicura_include
+}
+
+# ---------- kitty e icone ----------
+trova_kitty() {
+    if [ -x "$HOME/.local/kitty.app/bin/kitty" ]; then echo "$HOME/.local/kitty.app/bin/kitty"
+    elif ha kitty; then command -v kitty
+    fi
+}
+
+# un argomento per la riga Exec dei file .desktop
+exec_arg() {
+    local a="$1"
+    if [[ "$a" =~ ^[A-Za-z0-9_./=+:,@-]+$ ]]; then printf '%s' "$a"; return; fi
+    a="${a//\\/\\\\\\\\}"; a="${a//\"/\\\\\"}"; a="${a//\`/\\\\\`}"; a="${a//\$/\\\\\$}"; a="${a//%/%%}"
+    printf '"%s"' "$a"
+}
+riga_exec() {
+    local a out=""
+    for a in "$@"; do out="$out${out:+ }$(exec_arg "$a")"; done
+    printf '%s' "$out"
+}
+
+# riga Exec: CLASSE (finestra e icona nella dock), PC per il tasto delle porte (vuoto = niente), comando
+comando_terminale() {
+    local classe="$1" pc="$2" k
+    shift 2
+    k="$(trova_kitty)"
+    if [ -n "$k" ]; then
+        local args=("$k" --class "$classe" --config "$KITTY_CONF")
+        [ -z "$pc" ] || args+=(-o "map $TASTO_PORTE launch --type=overlay $SE ports $pc")
+        riga_exec "${args[@]}" "$@"
+    elif ha x-terminal-emulator; then riga_exec x-terminal-emulator -e "$@"
+    elif ha xfce4-terminal; then riga_exec xfce4-terminal -x "$@"
+    elif ha gnome-terminal; then riga_exec gnome-terminal -- "$@"
+    else riga_exec xterm -e "$@"
+    fi
+}
+
+# valore di un campo di testo dei .desktop: \ si scrive \\
+valore_desktop() { printf '%s' "${1//\\/\\\\}"; }
+
+scrivi_icone() {
+    local id f classe porte="" fw kitty nome
+    mkdir -p "$APPS"
+    kitty="$(trova_kitty)"
+    cat > "$APPS/remote-pcs.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Remote PCs
+Name[it]=PC remoti
+Comment=Add or remove the PCs to reach and their forwarded ports (remote-pcs)
+Comment[it]=Aggiungi o togli i PC da raggiungere e le loro porte inoltrate (remote-pcs)
+Exec=$(comando_terminale remote-pcs "" "$SE")
+Icon=network-workgroup
+Terminal=false
+${kitty:+StartupWMClass=remote-pcs
+}Categories=Network;RemoteAccess;
+Keywords=ssh;remote;remoto;twingate;tailscale;wireguard;vpn;
+Actions=add;
+
+[Desktop Action add]
+Name=Add a PC
+Name[it]=Aggiungi un PC
+Exec=$(comando_terminale remote-pcs "" "$SE" add)
+EOF
+    for f in "$APPS"/remote-pcs-*.desktop; do
+        [ -f "$f" ] || continue
+        id="$(basename "$f" .desktop)"; id="${id#remote-pcs-}"
+        esiste "$id" || rm -f "$f"
+    done
+    for id in $(elenco_id); do
+        carica "$id" 2>/dev/null || continue
+        porte=""
+        for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do porte="$porte${porte:+, }$(fw_qui "$fw")→$(fw_sulpc "$fw")"; done
+        classe="remote-pcs-$id"
+        nome="$(valore_desktop "$P_NOME")"
+        cat > "$APPS/remote-pcs-$id.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$nome
+Comment=Terminal on $nome (ssh $id, $(LINGUA=en descrivi_via "$P_VIA"))${porte:+; ports here→on the PC: $porte}
+Comment[it]=Terminale su $nome (ssh $id, $(LINGUA=it descrivi_via "$P_VIA"))${porte:+; porte qui→sul PC: $porte}
+Exec=$(comando_terminale "$classe" "$id" "$SE" connect "$id")
+Icon=network-server
+Terminal=false
+${kitty:+StartupWMClass=$classe
+}Categories=Network;RemoteAccess;
+Keywords=ssh;remote;remoto;remote-pcs;$id;
+Actions=ports;
+
+[Desktop Action ports]
+Name=Forwarded ports
+Name[it]=Porte inoltrate
+Exec=$(comando_terminale "$classe-ports" "" "$SE" ports "$id")
+EOF
+    done
+    update-desktop-database "$APPS" >/dev/null 2>&1 || true
+}
+
+scrivi_kitty() {
+    [ -n "$(trova_kitty)" ] || return 0
+    mkdir -p "$KITTY_DIR"
+    cat > "$KITTY_CONF" <<'EOF'
+# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# kitty delle finestre dei PC remoti (solo loro: il kitty.conf normale, se c'e', resta com'e').
+# Quello che copi col mouse nel tmux del PC arriva negli appunti di questo computer (OSC 52).
+# no-append: senza, kitty (almeno la 0.21) attacca ogni copia in fondo a quella prima
+clipboard_control write-clipboard write-primary no-append
+# chiudere la finestra stacca solo ssh: le sessioni restano nel tmux del PC, niente conferma
+confirm_os_window_close 0
+# Ctrl+V: un'immagine negli appunti di qui va sul PC e se ne incolla il percorso (Claude Code la
+# allega); senza immagine il PC riceve Ctrl+V come sempre
+map ctrl+v kitten remote_pcs_paste.py
+# testo incollato: fine riga di Windows come quelli di Linux, niente spazi in fondo alle righe
+# (paste-actions.py); gli altri codici di controllo diventano simboli visibili, senza domande
+paste_actions filter,replace-dangerous-control-codes
+# il PC non conosce "xterm-kitty" (tmux non partirebbe); con xterm-256color tmux sa che il terminale
+# accetta la copia
+term xterm-256color
+update_check_interval 0
+# colori di GNOME Terminal su Ubuntu
+background #300a24
+foreground #ffffff
+cursor #ffffff
+selection_background #ffffff
+selection_foreground #300a24
+color0  #171421
+color1  #c01c28
+color2  #26a269
+color3  #a2734c
+color4  #12488b
+color5  #a347ba
+color6  #2aa1b3
+color7  #d0cfcc
+color8  #5e5c64
+color9  #f66151
+color10 #33da7a
+color11 #e9ad0c
+color12 #2a7bde
+color13 #c061cb
+color14 #33c7de
+color15 #ffffff
+EOF
+    cat > "$KITTEN" <<'EOF'
+# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# Ctrl+V nelle finestre dei PC remoti (map in remote-pcs.conf). Se negli appunti di questo computer
+# c'e' un'immagine, "remote-pcs paste-image PC" la copia sul PC e qui se ne incolla il percorso:
+# Claude Code lo riconosce e allega l'immagine. Senza immagine il PC riceve il solito Ctrl+V.
+# Lavora in sottofondo: kitty intanto resta libero (se gli appunti sono suoi, xclip li chiede a lui).
+import os
+import subprocess
+
+from kittens.tui.handler import result_handler
+from kitty.fast_data_types import add_timer
+
+NOT_PASTED = "@@NOT_PASTED@@"
+NO_ANSWER = "@@NO_ANSWER@@"
+
+
+def main(args):
+    pass
+
+
+@result_handler(no_ui=True)
+def handle_result(args, answer, target_window_id, boss):
+    w = boss.window_id_map.get(target_window_id)
+    if w is None:
+        return
+    argv = list(w.child.argv)
+    # solo le finestre aperte da "remote-pcs connect PC"; nelle altre Ctrl+V resta Ctrl+V
+    if len(argv) < 3 or os.path.basename(argv[0]) != "remote-pcs" or argv[1] != "connect":
+        w.write_to_child(b"\x16")
+        return
+    pc = argv[2]
+    p = subprocess.Popen([argv[0], "paste-image", pc], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    fd = p.stdout.fileno()
+    os.set_blocking(fd, False)
+    out = []
+
+    def poll(timer_id):
+        try:
+            while True:
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    break
+                out.append(chunk)
+        except BlockingIOError:
+            add_timer(poll, 0.05, False)
+            return
+        p.stdout.close()
+        p.poll()
+        res = b"".join(out).decode("utf-8", "replace").strip()
+        if w.destroyed:
+            return
+        if res.startswith("OK "):
+            w.paste(res[3:])
+        elif res == "NO":
+            w.write_to_child(b"\x16")
+        else:
+            subprocess.Popen(["notify-send", "-i", "dialog-error", NOT_PASTED + " " + pc,
+                              res[4:] if res.startswith("ERR ") else NO_ANSWER])
+
+    add_timer(poll, 0.05, False)
+EOF
+    # i testi delle notifiche nella lingua scelta
+    sed -i -e "s|@@NOT_PASTED@@|$(t "Image not pasted on" "Immagine non incollata su")|" \
+           -e "s|@@NO_ANSWER@@|$(t "remote-pcs paste-image did not answer" "remote-pcs paste-image non ha risposto")|" "$KITTEN"
+    # paste-actions.py ha un nome fisso: se c'e' gia' ed e' di qualcun altro, resta il suo
+    if [ ! -f "$PASTE_FILTER" ] || grep -q 'remote-pcs' "$PASTE_FILTER"; then
+        cat > "$PASTE_FILTER" <<'EOF'
+# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# Testo incollato nelle finestre kitty con "paste_actions filter" (per esempio quelle dei PC remoti).
+# Un testo con i fine riga di Windows (\r\n, per esempio da un editor di Windows o da Teams) in bash
+# mostrava una riga vuota dopo ogni riga: qui diventano fine riga Linux. Via anche gli spazi in fondo
+# alle righe (dopo un \ finale romperebbero il comando su piu' righe).
+import re
+
+
+def filter_paste(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"[ \t]+$", "", text, flags=re.MULTILINE)
+EOF
+    fi
+}
+
+# in sottoshell: genera_ssh e scrivi_icone caricano tutti i PC e cambierebbero i P_* di chi chiama
+aggiorna_tutto() {
+    scrivi_ssh || { err "Cannot write $SSH_INCLUSO." "Non riesco a scrivere $SSH_INCLUSO."; return 1; }
+    scrivi_kitty
+    ( scrivi_icone )
+}
+
+# ---------- collegamento (Twingate, Tailscale, WireGuard, VPN) ----------
+tailscale_acceso() { tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; }
+nm_attiva() {  # nome della connessione di NetworkManager accesa?
+    local l
+    while IFS= read -r l; do [ "${l//\\:/:}" = "$1" ] && return 0; done < <(nmcli -t -f NAME connection show --active 2>/dev/null)
+    return 1
+}
+
+# accende quello che serve per arrivare al PC (P_*); non ferma niente: se non va, ci prova ssh
+accendi_collegamento() {
+    local i st
+    case "$P_VIA" in
+        twingate)
+            ha twingate || { echo "⚠️ $(t "Twingate is not installed on this PC." "Twingate non e' installato su questo PC.")"; return 0; }
+            st="$(twingate status 2>/dev/null)"
+            [ "$st" = online ] && return 0
+            echo "Twingate: ${st:-$(t off spento)}. $(t "Turning it on (twingate start)..." "Lo accendo (twingate start)...")"
+            twingate start >/dev/null 2>&1 || true
+            for i in $(seq 1 20); do
+                [ "$(twingate status 2>/dev/null)" = online ] && { echo "Twingate: online"; return 0; }
+                sleep 1
+            done
+            echo "⚠️ $(t "Twingate is not online: if it asks you to log in, do it in the browser or from the notification." \
+                         "Twingate non e' online: se chiede l'accesso, fallo nel browser o dalla notifica.")" ;;
+        tailscale)
+            ha tailscale || { echo "⚠️ $(t "Tailscale is not installed on this PC." "Tailscale non e' installato su questo PC.")"; return 0; }
+            tailscale_acceso && return 0
+            t "Tailscale is off. Turning it on (tailscale up)..." "Tailscale e' spento. Lo accendo (tailscale up)..."; echo
+            timeout 60 tailscale up 2>/dev/null || sudo tailscale up || true ;;
+        wireguard|vpn)
+            [ -n "$P_VPN" ] || return 0
+            ha nmcli || { echo "⚠️ $(t "NetworkManager (nmcli) is missing: turn on the VPN $P_VPN yourself." \
+                                        "Manca NetworkManager (nmcli): accendi tu la VPN $P_VPN.")"; return 0; }
+            nm_attiva "$P_VPN" && return 0
+            t "Turning on the VPN \"$P_VPN\" (nmcli)..." "Accendo la VPN \"$P_VPN\" (nmcli)..."; echo
+            nmcli --ask connection up id "$P_VPN" >/dev/null \
+                || echo "⚠️ $(t "The VPN \"$P_VPN\" did not turn on." "La VPN \"$P_VPN\" non si e' accesa.")" ;;
+    esac
+    return 0
+}
+
+suggerimento() {
+    case "$P_VIA" in
+        twingate) t "Check Twingate: twingate status (if it asks for the verification, do it); in the Twingate console" \
+                    "Controlla Twingate: twingate status (se chiede la verifica, falla); nella console di"; echo
+                  t "there must be a resource with the address $P_HOST." "Twingate ci deve essere una risorsa con l'indirizzo $P_HOST."; echo ;;
+        tailscale) t "Check Tailscale: tailscale status (the PC $P_HOST must be online)." \
+                     "Controlla Tailscale: tailscale status (il PC $P_HOST deve essere online)."; echo ;;
+        wireguard|vpn) t "Check the VPN${P_VPN:+ \"$P_VPN\"}: nmcli connection show --active." \
+                         "Controlla la VPN${P_VPN:+ \"$P_VPN\"}: nmcli connection show --active."; echo ;;
+        direct) t "The PC $P_HOST must be reachable from here (same network or open port)." \
+                  "Il PC $P_HOST deve essere raggiungibile da qui (stessa rete o porta aperta)."; echo ;;
+    esac
+    t "To see what happens: ssh -v $P_ID" "Per vedere cosa succede: ssh -v $P_ID"; echo
+}
+
+master_attivo() { "${SSH[@]}" -O check "$1" >/dev/null 2>&1; }
+invio() { read -rp "$1" _; }
+
+collega() {
+    local pc="$1" busy="" p rc
+    carica "$pc" || { invio "$(t "Enter to close " "Invio per chiudere ")"; exit 1; }
+    accendi_collegamento
+    # porte gia' occupate qui (non dalla finestra di questo stesso PC): li' vedresti questo computer
+    if ! master_attivo "$pc"; then
+        for p in $("${SSH[@]}" -G "$pc" 2>/dev/null | awk '/^localforward/ {print $2}'); do
+            p="${p##*:}"
+            ss -ltnH "( sport = :$p )" 2>/dev/null | grep -q . && busy="$busy $p"
+        done
+        if [ -n "$busy" ]; then
+            echo "⚠️ $(t "Already taken on this computer:" "Su questo computer sono gia' occupate:")$busy"
+            echo "   $(t "on these ports you see this computer, not $P_NOME." "su queste porte vedi questo computer, non $P_NOME.")"
+            echo
+        fi
+    fi
+    "${SSH[@]}" -o ControlMaster=auto "$pc"
+    rc=$?
+    # 255 = collegamento fallito; gli altri codici sono dell'ultimo comando dato sul PC
+    [ "$rc" -ne 255 ] && exit 0
+    echo
+    t "Connection to $P_NOME failed." "Collegamento a $P_NOME non riuscito."; echo
+    suggerimento
+    invio "$(t "Enter to close " "Invio per chiudere ")"
+    exit 1
+}
+
+# ---------- porte ----------
+# porte in ascolto sul PC: righe "PORTA DESTINAZIONE PROCESSO"
+porte_sul_pc() {
+    "${SSH[@]}" -o ClearAllForwardings=yes -o BatchMode=yes -o ConnectTimeout=15 "$1" \
+        'ss -ltnpH 2>/dev/null || ss -ltnH' 2>/dev/null | awk -v sshport="$P_PORTA" '
+        {
+            loc = $4; proc = ""
+            if (NF >= 6) { proc = $6; sub(/^users:\(\("/, "", proc); sub(/".*/, "", proc) }
+            port = loc; sub(/.*:/, "", port)
+            addr = loc; sub(/:[0-9]+$/, "", addr); gsub(/[][]/, "", addr); sub(/%.*/, "", addr)
+            if (port == sshport || port == 53) next
+            if (addr ~ /^127\.0\.0\.5[34]$/) next
+            if (addr == "0.0.0.0" || addr == "*" || addr == "::" || addr == "127.0.0.1" || addr == "::ffff:127.0.0.1") dest = "127.0.0.1"
+            else if (addr == "::1") dest = "[::1]"
+            else if (addr ~ /:/) dest = "[" addr "]"
+            else dest = addr
+            # la stessa porta su IPv4 e IPv6: vince 127.0.0.1
+            if (!(port in d) || dest == "127.0.0.1") { d[port] = dest; if (proc != "") p[port] = proc }
+            if (proc != "" && !(port in p)) p[port] = proc
+        }
+        END { for (k in d) print k, d[k], (k in p ? p[k] : "-") }' | sort -n
+}
+
+# applica la differenza tra gli inoltri di prima ($1, uno per riga) e P_FWD, poi salva e riscrive
+applica_inoltri() {
+    local prima="$1" fw adesso esito=0
+    adesso="$(printf '%s\n' ${P_FWD[@]+"${P_FWD[@]}"})"
+    salva && aggiorna_tutto || return 1
+    if ! master_attivo "$P_ID"; then
+        echo "ℹ️  $(t "$P_NOME is not connected now: the ports open at the next connection." \
+                      "$P_NOME non e' collegato adesso: le porte si aprono al prossimo collegamento.")"
+        return 0
+    fi
+    while IFS= read -r fw; do
+        [ -n "$fw" ] || continue
+        grep -qxF -- "$fw" <<< "$adesso" && continue
+        "${SSH[@]}" -O cancel -L "$fw" "$P_ID" >/dev/null 2>&1 && echo "➖ $(t closed chiusa) localhost:$(fw_qui "$fw")"
+    done <<< "$prima"
+    while IFS= read -r fw; do
+        [ -n "$fw" ] || continue
+        grep -qxF -- "$fw" <<< "$prima" && continue
+        if "${SSH[@]}" -O forward -L "$fw" "$P_ID" >/dev/null 2>&1; then
+            echo "➕ localhost:$(fw_qui "$fw") → $(fw_sulpc "$fw") $(t on su) $P_NOME"
+        else
+            echo "⚠️ $(t "localhost:$(fw_qui "$fw") does not open here (already taken?): it stays saved, try again later." \
+                         "La $(fw_qui "$fw") qui non si apre (gia' occupata?): resta salvata, riprova dopo.")"
+            esito=1
+        fi
+    done <<< "$adesso"
+    return "$esito"
+}
+
+aggiungi_inoltro() {  # PORTA_SUL_PC [PORTA_QUI] [DESTINAZIONE] — su P_*, senza salvare
+    local sulpc="$1" qui="${2:-}" dest="${3:-127.0.0.1}" fw
+    porta_valida "$sulpc" || { err "Invalid port: $sulpc" "Porta non valida: $sulpc"; return 1; }
+    [ -n "$qui" ] || qui="$(porta_qui "$sulpc")"
+    porta_valida "$qui" || { err "Invalid port: $qui" "Porta non valida: $qui"; return 1; }
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+        [ "$(fw_qui "$fw")" = "$qui" ] && { err "Port $qui here already leads to $(fw_sulpc "$fw") on $P_NOME." \
+                                                "La $qui qui porta gia' a $(fw_sulpc "$fw") su $P_NOME."; return 1; }
+    done
+    P_FWD+=("$qui:$dest:$sulpc")
+}
+
+togli_inoltro() {  # PORTA_QUI (o, se non c'e', PORTA_SUL_PC)
+    local fw tenuti=() tolto=0
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+        if [ "$tolto" = 0 ] && [ "$(fw_qui "$fw")" = "$1" ]; then tolto=1; else tenuti+=("$fw"); fi
+    done
+    if [ "$tolto" = 0 ]; then
+        tenuti=()
+        for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+            if [ "$tolto" = 0 ] && [ "$(fw_sulpc "$fw")" = "$1" ]; then tolto=1; else tenuti+=("$fw"); fi
+        done
+    fi
+    [ "$tolto" = 1 ] || { err "No port $1 forwarded for $P_NOME." "Nessuna porta $1 inoltrata per $P_NOME."; return 1; }
+    P_FWD=(${tenuti[@]+"${tenuti[@]}"})
+}
+
+stampa_inoltri() {
+    local fw
+    [ ${#P_FWD[@]} -gt 0 ] || { echo "   $(t "no forwarded port" "nessuna porta inoltrata")"; return 0; }
+    for fw in "${P_FWD[@]}"; do
+        echo "   localhost:$(fw_qui "$fw") → $(fw_host "$fw"):$(fw_sulpc "$fw") $(t on su) $P_NOME"
+    done
+}
+
+# cambia la cifra davanti; le porte che seguivano la vecchia regola seguono la nuova
+cambia_prefisso() {
+    local nuovo="$1" vecchio="$P_PREFISSO" fw nuovi=() s
+    prefisso_valido "$nuovo" || { err "The prefix digit goes from 1 to 5 (empty = same number)." \
+                                      "La cifra davanti va da 1 a 5 (vuota = stesso numero)."; return 1; }
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+        s="$(fw_sulpc "$fw")"
+        if [ "$(fw_qui "$fw")" = "$(porta_qui "$s" "$vecchio")" ]; then
+            nuovi+=("$(porta_qui "$s" "$nuovo"):$(fw_dest "$fw")")
+        else
+            nuovi+=("$fw")
+        fi
+    done
+    P_PREFISSO="$nuovo"
+    P_FWD=(${nuovi[@]+"${nuovi[@]}"})
+}
+
+porte_cli() {  # PC [list | add P [Q] | remove Q | prefix [C]]
+    local pc="$1" azione="${2:-}" prima
+    carica "$pc" || exit 1
+    prima="$(printf '%s\n' ${P_FWD[@]+"${P_FWD[@]}"})"
+    case "$azione" in
+        ""|menu) menu_porte "$pc" ;;
+        list) echo "$P_NOME (ssh $pc)${P_PREFISSO:+, $(t "prefix digit" "cifra davanti") $P_PREFISSO}:"; stampa_inoltri ;;
+        add) [ $# -ge 3 ] || die "Usage: remote-pcs ports $pc add PORT_ON_THE_PC [PORT_HERE]" "Uso: remote-pcs ports $pc add PORTA_SUL_PC [PORTA_QUI]"
+             aggiungi_inoltro "$3" "${4:-}" || exit 1
+             applica_inoltri "$prima" ;;
+        remove) [ $# -ge 3 ] || die "Usage: remote-pcs ports $pc remove PORT_HERE" "Uso: remote-pcs ports $pc remove PORTA_QUI"
+                togli_inoltro "$3" || exit 1
+                applica_inoltri "$prima" ;;
+        prefix) cambia_prefisso "${3:-}" || exit 1
+                applica_inoltri "$prima" ;;
+        *) die "Unknown action: $azione (list, add, remove, prefix)" "Azione sconosciuta: $azione (list, add, remove, prefix)" ;;
+    esac
+}
+
+# ---------- menu (whiptail) ----------
+wt() {
+    if [ "$LINGUA" = it ]; then
+        whiptail --backtitle "remote-pcs" --yes-button "Si" --no-button "No" --ok-button "OK" --cancel-button "Annulla" "$@" 3>&1 1>&2 2>&3
+    else
+        whiptail --backtitle "remote-pcs" "$@" 3>&1 1>&2 2>&3
+    fi
+}
+serve_whiptail() { ha whiptail || die "The menus need whiptail: sudo apt install whiptail (or use the options: remote-pcs help)." \
+                                      "Per i menu serve whiptail: sudo apt install whiptail (o usa le opzioni: remote-pcs help)."; }
+pausa() { echo; invio "$(t "Enter to continue " "Invio per continuare ")"; }
+
+menu_porte() {
+    local pc="$1" scelta prima testo c
+    serve_whiptail
+    while true; do
+        carica "$pc" || return 1
+        testo="$(t "Ports of $P_NOME: here → on the PC (prefix digit: ${P_PREFISSO:-none})." \
+                   "Porte di $P_NOME: qui → sul PC (cifra davanti: ${P_PREFISSO:-nessuna}).")
+$(stampa_inoltri)"
+        scelta="$(wt --title "$(t "Forwarded ports" "Porte inoltrate"): $P_NOME" --menu "$testo" 22 78 5 \
+            choose "$(t "Pick from the ports open on the PC" "Scegli tra le porte aperte sul PC")" \
+            add "$(t "Add a port by hand" "Aggiungi una porta a mano")" \
+            remove "$(t "Remove a port" "Togli una porta")" \
+            prefix "$(t "Prefix digit (now: ${P_PREFISSO:-none})" "Cifra davanti (adesso: ${P_PREFISSO:-nessuna})")" \
+            "done" "$(t Done Fine)")" || return 0
+        prima="$(printf '%s\n' ${P_FWD[@]+"${P_FWD[@]}"})"
+        case "$scelta" in
+            choose) scegli_porte && { clear; applica_inoltri "$prima"; pausa; } ;;
+            add) aggiungi_a_mano && { clear; applica_inoltri "$prima"; pausa; } ;;
+            remove) togli_da_menu && { clear; applica_inoltri "$prima"; pausa; } ;;
+            prefix) c="$(wt --inputbox "$(t "Prefix digit for the ports of $P_NOME here, 1 to 5: with 2, port 9000 of the PC is 29000 here. Empty = same number.
+The ports that followed the old digit move to the new one." \
+                                         "Cifra davanti alle porte di $P_NOME qui, da 1 a 5: con 2 la 9000 del PC qui e' la 29000. Vuota = stesso numero.
+Le porte che seguivano la cifra di prima passano alla nuova.")" 12 74 "$P_PREFISSO")" || continue
+                    cambia_prefisso "$c" && { clear; applica_inoltri "$prima"; pausa; } ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+# checklist delle porte aperte sul PC piu' quelle gia' salvate; cambia P_FWD
+scegli_porte() {
+    local righe porta dest proc voci=() n=0 scelte fw trovata nuovi=() s qui
+    declare -A salvata=()
+    clear
+    t "Reading the ports open on $P_NOME..." "Leggo le porte aperte su $P_NOME..."; echo
+    righe="$(porte_sul_pc "$P_ID")"
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do salvata[$(fw_sulpc "$fw")]="$fw"; done
+    while read -r porta dest proc; do
+        [ -n "$porta" ] || continue
+        if [ -n "${salvata[$porta]:-}" ]; then
+            voci+=("$porta" "$(t here qui) $(fw_qui "${salvata[$porta]}")  ${proc/#-/}" ON)
+        else
+            voci+=("$porta" "$(t here qui) $(porta_qui "$porta")  ${proc/#-/}" OFF)
+        fi
+        n=$((n + 1))
+    done <<< "$righe"
+    for s in "${!salvata[@]}"; do
+        grep -q "^$s " <<< "$righe" && continue
+        voci+=("$s" "$(t here qui) $(fw_qui "${salvata[$s]}")  $(t "(closed on the PC now)" "(chiusa sul PC adesso)")" ON)
+        n=$((n + 1))
+    done
+    if [ "$n" = 0 ]; then
+        wt --msgbox "$(t "I see no open port on $P_NOME (or I cannot connect: try the PC icon first). You can add them by hand." \
+                         "Non vedo porte aperte su $P_NOME (o non riesco a collegarmi: prova prima l'icona del PC). Puoi aggiungerle a mano.")" 10 74
+        return 1
+    fi
+    scelte="$(wt --title "$(t "Ports of" "Porte di") $P_NOME" --separate-output --checklist \
+        "$(t "Space to pick, Enter to confirm. On the left the port on the PC, then where it opens here." \
+             "Spazio per scegliere, Invio per confermare. A sinistra la porta sul PC, poi dove si apre qui.")" \
+        22 78 14 "${voci[@]}")" || return 1
+    for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do
+        grep -qx "$(fw_sulpc "$fw")" <<< "$scelte" && nuovi+=("$fw")
+    done
+    while read -r porta; do
+        [ -n "$porta" ] || continue
+        [ -n "${salvata[$porta]:-}" ] && continue
+        dest="$(awk -v p="$porta" '$1 == p {print $2; exit}' <<< "$righe")"
+        qui="$(porta_qui "$porta")"
+        trovata=0
+        for fw in ${nuovi[@]+"${nuovi[@]}"}; do [ "$(fw_qui "$fw")" = "$qui" ] && trovata=1; done
+        if [ "$trovata" = 1 ]; then
+            wt --msgbox "$(t "Port $qui here is already used by another port of $P_NOME: add $porta by hand with another number." \
+                             "La $qui qui e' gia' usata da un'altra porta di $P_NOME: aggiungi la $porta a mano con un altro numero.")" 10 74
+            continue
+        fi
+        nuovi+=("$qui:${dest:-127.0.0.1}:$porta")
+    done <<< "$scelte"
+    P_FWD=(${nuovi[@]+"${nuovi[@]}"})
+}
+
+aggiungi_a_mano() {
+    local sulpc qui
+    sulpc="$(wt --inputbox "$(t "Port on the PC $P_NOME (for example 9000):" "Porta sul PC $P_NOME (per esempio 9000):")" 10 70)" || return 1
+    porta_valida "$sulpc" || { wt --msgbox "$(t "Invalid port: $sulpc" "Porta non valida: $sulpc")" 8 60; return 1; }
+    qui="$(wt --inputbox "$(t "Port here, on this computer:" "Porta qui, su questo computer:")" 10 70 "$(porta_qui "$sulpc")")" || return 1
+    aggiungi_inoltro "$sulpc" "$qui" 2>/dev/null || { wt --msgbox "$(t "Invalid port or already used here: $qui" "Porta non valida o gia' usata qui: $qui")" 8 60; return 1; }
+}
+
+togli_da_menu() {
+    local voci=() fw scelte q
+    [ ${#P_FWD[@]} -gt 0 ] || { wt --msgbox "$(t "No forwarded port for $P_NOME." "Nessuna porta inoltrata per $P_NOME.")" 8 60; return 1; }
+    for fw in "${P_FWD[@]}"; do voci+=("$(fw_qui "$fw")" "→ $(fw_sulpc "$fw") $(t on su) $P_NOME" OFF); done
+    scelte="$(wt --title "$(t "Remove ports" "Togli porte")" --separate-output --checklist \
+        "$(t "Ports here to close:" "Porte qui da chiudere:")" 20 70 12 "${voci[@]}")" || return 1
+    [ -n "$scelte" ] || return 1
+    while read -r q; do [ -n "$q" ] && togli_inoltro "$q"; done <<< "$scelte"
+}
+
+scegli_pc() {  # $1 domanda → stampa il PC scelto
+    local voci=() id
+    for id in $(elenco_id); do
+        carica "$id" 2>/dev/null || continue
+        voci+=("$id" "$P_NOME (${P_UTENTE:+$P_UTENTE@}$P_HOST, $(descrivi_via "$P_VIA"))")
+    done
+    [ ${#voci[@]} -gt 0 ] || { wt --msgbox "$(t "No PC: add one." "Nessun PC: aggiungine uno.")" 8 50; return 1; }
+    wt --title "$TITOLO" --menu "$1" 18 78 8 "${voci[@]}"
+}
+
+elenco_testo() {
+    local id n=0
+    for id in $(elenco_id); do
+        carica "$id" || continue
+        n=$((n + 1))
+        echo "$P_NOME — ssh $id → ${P_UTENTE:+$P_UTENTE@}$P_HOST$([ "$P_PORTA" = 22 ] || echo ":$P_PORTA"), $(descrivi_via "$P_VIA")${P_VPN:+ \"$P_VPN\"}${P_PREFISSO:+, $(t "prefix digit" "cifra davanti") $P_PREFISSO}"
+        stampa_inoltri
+    done
+    [ "$n" -gt 0 ] || { t "No PC. Add one: remote-pcs add (or the \"$TITOLO\" icon)." \
+                          "Nessun PC. Aggiungine uno: remote-pcs add (o l'icona \"$TITOLO\")."; echo; }
+}
+
+menu_principale() {
+    local scelta id voci
+    serve_whiptail
+    while true; do
+        voci=(add "$(t "Add a PC" "Aggiungi un PC")")
+        if [ -n "$(elenco_id)" ]; then
+            voci+=(ports "$(t "Forwarded ports of a PC" "Porte inoltrate di un PC")" remove "$(t "Remove a PC" "Togli un PC")" \
+                   list "$(t "List of the PCs" "Elenco dei PC")")
+        fi
+        voci+=(quit "$(t Quit Esci)")
+        scelta="$(wt --title "$TITOLO" --menu "$(t "Icons to open a terminal on another PC, with its ports here." \
+                                                   "Icone per aprire un terminale su un altro PC, con le sue porte qui.")
+PC: $(elenco_id | tr '\n' ' ')" 16 78 5 "${voci[@]}")" || return 0
+        case "$scelta" in
+            add) aggiungi_interattivo ;;
+            ports) id="$(scegli_pc "$(t "Ports of which PC?" "Porte di quale PC?")")" && menu_porte "$id" ;;
+            remove) id="$(scegli_pc "$(t "Which PC do I remove? (the icon and the ssh name; the PC does not change)" \
+                                         "Quale PC tolgo? (l'icona e il nome per ssh; il PC non cambia)")")" \
+                        && wt --yesno "$(t "Remove $id?" "Tolgo $id?")" 8 50 && togli_pc "$id" ;;
+            list) wt --title "$TITOLO" --scrolltext --msgbox "$(elenco_testo)" 22 78 ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+# ---------- aggiungere e togliere ----------
+peers_tailscale() {  # righe "INDIRIZZO<TAB>NOME<TAB>online|offline<TAB>SISTEMA"
+    tailscale status --json 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+magic = (d.get("CurrentTailnet") or {}).get("MagicDNSEnabled", False)
+for p in (d.get("Peer") or {}).values():
+    ips = p.get("TailscaleIPs") or []
+    addr = (p.get("DNSName") or "").rstrip(".") if magic else (ips[0] if ips else "")
+    if addr:
+        print(addr, p.get("HostName", ""), "online" if p.get("Online") else "offline", p.get("OS", ""), sep="\t")
+' 2>/dev/null
+}
+
+connessioni_nm() {  # $1 wireguard|vpn → nomi delle connessioni di NetworkManager di quel tipo
+    local l tipo nome
+    ha nmcli || return 0
+    while IFS= read -r l; do
+        tipo="${l##*:}"; nome="${l%:*}"; nome="${nome//\\:/:}"
+        case "$1:$tipo" in wireguard:wireguard|vpn:vpn|vpn:wireguard) echo "$nome" ;; esac
+    done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null)
+}
+
+importa_wireguard() {  # → nome della connessione nuova
+    local file out nome
+    file="$(wt --inputbox "$(t "WireGuard .conf file (your router, or whoever made the server, gives it to you), full path:" \
+                               "File .conf di WireGuard (te lo da' il router o chi ha fatto il server), percorso completo:")" \
+            10 78 "$(xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME")/")" || return 1
+    [ -f "$file" ] || { wt --msgbox "$(t "Cannot find $file" "Non trovo $file")" 8 70; return 1; }
+    out="$(nmcli connection import type wireguard file "$file" 2>&1)" || { wt --msgbox "$(t "Import failed: $out" "Import non riuscito: $out")" 10 78; return 1; }
+    nome="$(basename "$file" .conf)"
+    # si accende quando serve (remote-pcs connect), non a ogni avvio
+    nmcli connection modify "$nome" connection.autoconnect no >/dev/null 2>&1 || true
+    echo "$nome"
+}
+
+scegli_vpn() {  # $1 via → stampa la connessione (vuota = la accendo io)
+    local nomi=() voci=() n i scelta
+    mapfile -t nomi < <(connessioni_nm "$1")
+    for i in "${!nomi[@]}"; do voci+=("$((i + 1))" "${nomi[$i]}"); done
+    [ "$1" = wireguard ] && voci+=(import "$(t "Import a WireGuard .conf file" "Importa un file .conf di WireGuard")")
+    voci+=(none "$(t "None: I turn the VPN on myself" "Nessuna: la VPN la accendo io")")
+    n=$(( ${#voci[@]} / 2 ))
+    scelta="$(wt --title "VPN" --menu "$(t "Which NetworkManager connection turns on before ssh?" \
+                                         "Quale connessione di NetworkManager si accende prima di ssh?")" 18 78 "$n" "${voci[@]}")" || return 1
+    case "$scelta" in
+        import) importa_wireguard ;;
+        none) echo "" ;;
+        *) echo "${nomi[$((scelta - 1))]}" ;;
+    esac
+}
+
+suggerimento_indirizzo() {
+    case "$1" in
+        twingate) t "In Twingate: the address of the resource (for example home.internal)." \
+                    "In Twingate: l'indirizzo della risorsa (per esempio casa.internal)." ;;
+        tailscale) t "In Tailscale: the name of the PC (MagicDNS) or its 100.x IP." \
+                     "In Tailscale: il nome del PC (MagicDNS) o il suo IP 100.x." ;;
+        wireguard|vpn) t "In the VPN: the IP of the PC inside the VPN (for example 10.0.0.2) or its name." \
+                         "Nella VPN: l'IP del PC dentro la VPN (per esempio 10.0.0.2) o il suo nome." ;;
+        direct) t "In the same network: name or IP (for example 192.168.1.20 or home.local)." \
+                  "Nella stessa rete: nome o IP (per esempio 192.168.1.20 o casa.local)." ;;
+    esac
+}
+
+aggiungi_interattivo() {
+    local via vpn="" indirizzo="" utente nome id pre righe voci=() a h st os scelta
+    serve_whiptail
+    via="$(wt --title "$(t "Add a PC" "Aggiungi un PC")" --menu "$(t "How do you reach the PC?" "Come arrivi al PC?")" 16 78 5 \
+        twingate "$(t "Twingate (resource in your Twingate network)" "Twingate (risorsa nella tua rete Twingate)")" \
+        tailscale "$(t "Tailscale (the PC is in your Tailscale network)" "Tailscale (il PC e' nella tua rete Tailscale)")" \
+        wireguard "$(t "WireGuard (NetworkManager connection)" "WireGuard (connessione di NetworkManager)")" \
+        vpn "$(t "Another NetworkManager VPN (OpenVPN, the router's...)" "Un'altra VPN di NetworkManager (OpenVPN, quella del router...)")" \
+        direct "$(t "Direct network (same network, or public IP)" "Rete diretta (stessa rete, o IP pubblico)")")" || return 0
+    case "$via" in
+        tailscale)
+            if ha tailscale && tailscale_acceso; then
+                righe="$(peers_tailscale)"
+                while IFS=$'\t' read -r a h st os; do
+                    [ -n "$a" ] && voci+=("$a" "$h ($os, $st)")
+                done <<< "$righe"
+                if [ ${#voci[@]} -gt 0 ]; then
+                    voci+=(other "$(t "Another address: I type it" "Un altro indirizzo: lo scrivo io")")
+                    scelta="$(wt --title "Tailscale" --menu "$(t "Which PC of your Tailscale network?" "Quale PC della tua rete Tailscale?")" \
+                        20 78 10 "${voci[@]}")" || return 0
+                    [ "$scelta" = other ] || indirizzo="$scelta"
+                fi
+            fi ;;
+        wireguard|vpn) vpn="$(scegli_vpn "$via")" || return 0 ;;
+    esac
+    while true; do
+        indirizzo="$(wt --title "$(t "Add a PC" "Aggiungi un PC")" --inputbox "$(t "Address of the PC: name, IP, user@name or ssh://user@name:port." \
+                                                                                   "Indirizzo del PC: nome, IP, utente@nome o ssh://utente@nome:porta.")
+$(suggerimento_indirizzo "$via")" 12 78 "$indirizzo")" || return 0
+        analizza_indirizzo "$indirizzo" && break
+        wt --msgbox "$(t "Invalid address: $indirizzo" "Indirizzo non valido: $indirizzo")" 8 70
+    done
+    utente="$(wt --inputbox "$(t "User on the PC:" "Utente sul PC:")" 10 70 "${A_UTENTE:-$USER}")" || return 0
+    nome="${A_HOST%%.*}"; nome="${nome^}"
+    while true; do
+        nome="$(wt --inputbox "$(t "Name of the icon (for example Home):" "Nome dell'icona (per esempio Casa):")" 10 70 "$nome")" || return 0
+        nome="$(pulisci "$nome")"; id="$(slug "$nome")"
+        [ -n "$nome" ] && ! esiste "$id" && break
+        wt --msgbox "$(t "There is already a PC \"$id\": pick another name (or remove it first)." \
+                         "C'e' gia' un PC \"$id\": scegli un altro nome (o toglilo prima).")" 8 70
+    done
+    pre="$(wt --inputbox "$(t "Ports of $nome here: with which digit in front? With 2, port 9000 of the PC is 29000 here, so it does not get mixed up with the ones of this computer. Empty = same number." \
+                              "Porte di $nome qui: con quale cifra davanti? Con 2 la 9000 del PC qui e' la 29000, cosi' non si confonde con quelle di questo computer. Vuota = stesso numero.")" 12 78 "")" || return 0
+    clear
+    aggiungi_pc "$id" "$nome" "$A_HOST" "$utente" "${A_PORTA:-22}" "$via" "$vpn" "$pre" || { pausa; return 1; }
+    if wt --yesno "$(t "$nome added: the icon is in the applications menu (type $nome).
+Shall I try to connect now? If needed, I copy the ssh key of this computer to the PC." \
+                       "$nome aggiunto: l'icona e' nel menu delle applicazioni (scrivi $nome).
+Provo a collegarmi adesso? Se serve, copio la chiave ssh di questo computer sul PC.")" 11 78; then
+        prova_collegamento "$id"
+        pausa
+    fi
+    wt --yesno "$(t "Pick now the ports to forward from $nome?" "Scegli adesso le porte da inoltrare da $nome?")" 8 70 && menu_porte "$id"
+    return 0
+}
+
+aggiungi_pc() {  # ID NOME HOST UTENTE PORTA VIA VPN PREFISSO
+    id_valido "$1" || { err "Invalid name for ssh: $1" "Nome non valido per ssh: $1"; return 1; }
+    esiste "$1" && { err "There is already a PC \"$1\" (remote-pcs remove $1 to remove it)." \
+                         "C'e' gia' un PC \"$1\" (remote-pcs remove $1 per toglierlo)."; return 1; }
+    host_valido "$3" || { err "Invalid address: $3" "Indirizzo non valido: $3"; return 1; }
+    [ -z "$4" ] || utente_valido "$4" || { err "Invalid user: $4" "Utente non valido: $4"; return 1; }
+    porta_valida "$5" || { err "Invalid ssh port: $5" "Porta ssh non valida: $5"; return 1; }
+    via_valida "$6" || { err "Invalid connection kind: $6 (${VIE[*]})" "Collegamento non valido: $6 (${VIE[*]})"; return 1; }
+    prefisso_valido "$8" || { err "The prefix digit goes from 1 to 5 (empty = same number)." \
+                                  "La cifra davanti va da 1 a 5 (vuota = stesso numero)."; return 1; }
+    if grep -qsE "^[[:space:]]*Host([[:space:]]+[^#]*)?[[:space:]]$1([[:space:]]|$)" "$SSH_CONF"; then
+        echo "⚠️ $(t "~/.ssh/config already has a Host $1: for \"ssh $1\" the values of remote-pcs win (they come first)." \
+                     "In ~/.ssh/config c'e' gia' un Host $1: per \"ssh $1\" valgono i valori di remote-pcs (vengono prima).")"
+    fi
+    P_ID="$1" P_NOME="$(pulisci "$2")" P_HOST="$3" P_UTENTE="$4" P_PORTA="$5" P_VIA="$6" P_VPN="$(pulisci "$7")" P_PREFISSO="$8" P_FWD=()
+    [ -n "$P_NOME" ] || P_NOME="$1"
+    salva && aggiorna_tutto || return 1
+    echo "✅ $(t "$P_NOME: icon in the applications menu and \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))" \
+                 "$P_NOME: icona nel menu delle applicazioni e \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))")"
+}
+
+chiave_locale() {  # stampa la chiave pubblica di questo PC, creandola se manca
+    local k
+    for k in "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ecdsa" "$HOME/.ssh/id_rsa"; do
+        [ -f "$k.pub" ] && { echo "$k.pub"; return 0; }
+    done
+    t "This computer has no ssh key yet: creating it (~/.ssh/id_ed25519)." \
+      "Questo computer non ha ancora una chiave ssh: la creo (~/.ssh/id_ed25519)." >&2; echo >&2
+    t "You choose the passphrase (empty = none)." "La passphrase la scegli tu (vuota = nessuna)." >&2; echo >&2
+    ssh-keygen -t ed25519 -f "$HOME/.ssh/id_ed25519" -C "$USER@$(hostname -s)" >&2 || return 1
+    echo "$HOME/.ssh/id_ed25519.pub"
+}
+
+prova_collegamento() {
+    local pc="$1" out pub copia=(ssh-copy-id)
+    carica "$pc" || return 1
+    t "Trying to connect to $P_NOME (${P_UTENTE:+$P_UTENTE@}$P_HOST)..." "Provo a collegarmi a $P_NOME (${P_UTENTE:+$P_UTENTE@}$P_HOST)..."; echo
+    accendi_collegamento
+    out="$("${SSH[@]}" -o BatchMode=yes -o ConnectTimeout=15 -o ClearAllForwardings=yes "$pc" 'echo remote-pcs-ok' 2>&1)"
+    if [[ "$out" == *remote-pcs-ok* ]]; then
+        echo "✅ $(t "Connection works: the $P_NOME icon is ready." "Collegamento riuscito: l'icona $P_NOME e' pronta.")"
+        return 0
+    fi
+    if [[ "$out" == *"Host key verification failed"* || "$out" == *"host key is known"* ]]; then
+        t "First time on this PC: ssh asks you to recognise it. If the fingerprint is the PC's one, answer yes." \
+          "Prima volta su questo PC: ssh chiede di riconoscerlo. Se l'impronta e' quella del PC, rispondi yes."; echo
+        "${SSH[@]}" -o ConnectTimeout=15 -o ClearAllForwardings=yes -o PreferredAuthentications=publickey "$pc" true 2>&1 | tail -n 3
+        out="$("${SSH[@]}" -o BatchMode=yes -o ConnectTimeout=15 -o ClearAllForwardings=yes "$pc" 'echo remote-pcs-ok' 2>&1)"
+        [[ "$out" == *remote-pcs-ok* ]] && { echo "✅ $(t "Connection works." "Collegamento riuscito.")"; return 0; }
+    fi
+    if [[ "$out" == *"Permission denied"* ]]; then
+        pub="$(chiave_locale)" || return 1
+        t "The PC does not know the key of this computer yet: copying it (ssh-copy-id)." \
+          "Il PC non conosce ancora la chiave di questo computer: la copio (ssh-copy-id)."; echo
+        t "It asks once for the password of ${P_UTENTE:-$USER} on $P_NOME." "Chiede una volta la password di ${P_UTENTE:-$USER} su $P_NOME."; echo
+        [ "${#SSH[@]}" -gt 1 ] && copia+=("${SSH[@]:1}")
+        if "${copia[@]}" -i "$pub" -o ClearAllForwardings=yes "$pc"; then
+            echo "✅ $(t "Key copied: from now on you get in without a password." "Chiave copiata: da ora entri senza password.")"
+            return 0
+        fi
+        echo "⚠️ $(t "Key not copied. If the PC accepts keys only, add this line to ~/.ssh/authorized_keys" \
+                     "Chiave non copiata. Se il PC accetta solo chiavi, aggiungi questa riga a ~/.ssh/authorized_keys")"
+        echo "   $(t "of the PC from a computer that is already allowed:" "del PC da un computer gia' autorizzato:")"
+        cat "$pub"
+        return 1
+    fi
+    echo "❌ $(t "Connection failed:" "Collegamento non riuscito:")"
+    tail -n 3 <<< "$out"
+    suggerimento
+    return 1
+}
+
+togli_pc() {
+    local pc="$1"
+    if ! id_valido "$pc" || ! esiste "$pc"; then
+        die "There is no PC \"$pc\" (remote-pcs list)." "Non c'e' un PC \"$pc\" (remote-pcs list)."
+    fi
+    rm -f "$(file_pc "$pc")"
+    aggiorna_tutto
+    echo "✅ $(t "$pc removed (icon and ssh name). The PC does not change; its key stays in ~/.ssh/known_hosts." \
+                 "$pc tolto (icona e nome per ssh). Il PC non cambia; la sua chiave resta in ~/.ssh/known_hosts.")"
+}
+
+add_cli() {
+    local indirizzo="" nome="" utente="" porta="" via="" vpn="" pre="" test=1 id
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --name) nome="${2:-}"; shift ;;
+            --user) utente="${2:-}"; shift ;;
+            --port) porta="${2:-}"; shift ;;
+            --via) via="${2:-}"; shift ;;
+            --vpn) vpn="${2:-}"; shift ;;
+            --prefix) pre="${2:-}"; shift ;;
+            --no-test) test=0 ;;
+            -*) die "Unknown option: $1 (remote-pcs help)" "Opzione sconosciuta: $1 (remote-pcs help)" ;;
+            *) [ -z "$indirizzo" ] || die "One address only, please." "Un indirizzo solo, per favore."; indirizzo="$1" ;;
+        esac
+        shift
+    done
+    if [ -z "$indirizzo" ]; then
+        [ -t 0 ] || die "Usage: remote-pcs add ADDRESS [--name NAME] [--via ...] (remote-pcs help)" \
+                        "Uso: remote-pcs add INDIRIZZO [--name NOME] [--via ...] (remote-pcs help)"
+        aggiungi_interattivo
+        return
+    fi
+    analizza_indirizzo "$indirizzo" || die "Invalid address: $indirizzo" "Indirizzo non valido: $indirizzo"
+    [ -n "$nome" ] || { nome="${A_HOST%%.*}"; nome="${nome^}"; }
+    id="$(slug "$nome")"
+    aggiungi_pc "$id" "$nome" "$A_HOST" "${utente:-${A_UTENTE:-$USER}}" "${porta:-${A_PORTA:-22}}" "${via:-direct}" "$vpn" "$pre" || exit 1
+    if [ "$test" = 1 ] && [ -t 0 ]; then prova_collegamento "$id" || true; fi
+}
+
+# ---------- Ctrl+V con un'immagine ----------
+# Se negli appunti di questo computer c'e' un'immagine (uno screenshot, "Copia immagine" dal browser)
+# o ci sono file immagine copiati da una cartella, li copia sul PC in ~/.cache/remote-pcs-images/ (li'
+# cancella quelli di oltre 7 giorni) e stampa "OK <percorsi>"; senza immagini "NO", se non va "ERR <motivo>".
+# Annota in ~/.cache/remote-pcs/paste-image.log l'esito e i TIPI che c'erano negli appunti (mai il contenuto).
+incolla_immagine() {
+    local pc="$1" log="$HOME/.cache/remote-pcs/paste-image.log" targets tmp t f i ext name path err files=() paths=()
+    id_valido "$pc" || { echo "ERR $(t "invalid PC" "PC non valido")"; return 0; }
+    targets="$(timeout 3 xclip -selection clipboard -t TARGETS -o 2>/dev/null)"
+    nota() {
+        mkdir -p "${log%/*}"
+        printf '%s %s %s [%s]\n' "$(date '+%F %T')" "$pc" "$1" "$(tr '\n' ',' <<< "$targets" | cut -c1-300)" >> "$log"
+        [ "$(wc -l < "$log")" -le 300 ] || { tail -n 200 "$log" > "$log.tmp" && mv "$log.tmp" "$log"; }
+    }
+    tmp="$(mktemp -d)"; err="$tmp/err"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" RETURN
+    for t in image/png image/jpeg image/gif image/webp; do
+        grep -qx "$t" <<< "$targets" || continue
+        if ! timeout 5 xclip -selection clipboard -t "$t" -o > "$tmp/appunti.${t#image/}" 2>/dev/null \
+                || [ ! -s "$tmp/appunti.${t#image/}" ]; then
+            nota ERR; echo "ERR $(t "cannot read the image from the clipboard" "non riesco a leggere l'immagine dagli appunti")"; return 0
+        fi
+        files=("$tmp/appunti.${t#image/}")
+        break
+    done
+    if [ ${#files[@]} -eq 0 ]; then
+        for t in text/uri-list x-special/gnome-copied-files; do
+            grep -qx "$t" <<< "$targets" || continue
+            while IFS= read -r f; do
+                case "${f,,}" in *.png|*.jpg|*.jpeg|*.gif|*.webp) [ -f "$f" ] && files+=("$f") ;; esac
+            done < <(timeout 3 xclip -selection clipboard -t "$t" -o 2>/dev/null | python3 -c '
+import sys, urllib.parse
+for l in sys.stdin.read().splitlines():
+    if l.strip().startswith("file://"):
+        print(urllib.parse.unquote(urllib.parse.urlparse(l.strip()).path))')
+            break
+        done
+    fi
+    [ ${#files[@]} -gt 0 ] || { nota NO; echo NO; return 0; }
+    for i in "${!files[@]}"; do
+        f="${files[$i]}" ext="${files[$i]##*.}"
+        name="$(date +%Y%m%d-%H%M%S)-$$-$i.${ext,,}"
+        # senza porte (le ha gia' la finestra) e senza domande (passphrase, PC nuovo)
+        if path="$(timeout 30 "${SSH[@]}" -o ClearAllForwardings=yes -o BatchMode=yes -o ConnectTimeout=10 "$pc" \
+                "d=~/.cache/remote-pcs-images; mkdir -p \"\$d\" && find \"\$d\" -type f -mtime +7 -delete;
+                 cat > \"\$d/$name\" && echo \"\$d/$name\"" < "$f" 2> "$err")" && [ -n "$path" ]; then
+            paths+=("$path")
+        else
+            nota ERR; echo "ERR $(tail -n 1 "$err")"; return 0
+        fi
+    done
+    nota "OK${#paths[@]}"
+    echo "OK ${paths[*]}"
+}
+
+aiuto() {
+    if [ "$LINGUA" = it ]; then
+        cat <<'EOF'
+remote-pcs — icone per aprire un terminale gia' collegato a un altro PC (nel suo tmux), con le porte
+inoltrate scelte da un menu.
+
+  remote-pcs                     menu: aggiungi o togli un PC, porte, elenco (l'icona "PC remoti")
+  remote-pcs add [INDIRIZZO]     aggiunge un PC e la sua icona. INDIRIZZO: nome, IP, utente@nome,
+                                 nome:porta o ssh://utente@nome:porta. Senza INDIRIZZO chiede tutto.
+      --name NOME  --user UTENTE  --port PORTA_SSH  --via twingate|tailscale|wireguard|vpn|direct
+      --vpn CONNESSIONE (di NetworkManager, per wireguard e vpn)  --prefix 1-5  --no-test
+  remote-pcs remove PC           toglie il PC e la sua icona
+  remote-pcs list                i PC, come ci si arriva e le porte
+  remote-pcs connect PC          quello che lanciano le icone: accende il collegamento, poi ssh
+  remote-pcs ports PC            menu delle porte (anche Ctrl+Alt+P nella finestra del PC, o tasto
+                                 destro sull'icona → Porte inoltrate)
+  remote-pcs ports PC list | add PORTA_SUL_PC [PORTA_QUI] | remove PORTA_QUI | prefix [1-5]
+  remote-pcs refresh             riscrive ssh, icone e file di kitty dall'elenco salvato
+  remote-pcs paste-image PC      per Ctrl+V nelle finestre: un'immagine degli appunti va sul PC
+
+Porte: solo su localhost. Con la cifra davanti 2 la 9000 del PC qui e' la 29000; senza, stesso numero.
+Sotto 1024 qui diventano +10000; da 10000 in su restano uguali. Con la finestra aperta cambiano subito.
+Ogni PC e' anche "ssh <pc>" (~/.ssh/remote-pcs.conf, incluso in cima a ~/.ssh/config).
+EOF
+    else
+        cat <<'EOF'
+remote-pcs — icons that open a terminal already connected to another PC (in its tmux), with the
+forwarded ports picked from a menu.
+
+  remote-pcs                     menu: add or remove a PC, ports, list (the "Remote PCs" icon)
+  remote-pcs add [ADDRESS]       adds a PC and its icon. ADDRESS: name, IP, user@name, name:port
+                                 or ssh://user@name:port. Without ADDRESS it asks everything.
+      --name NAME  --user USER  --port SSH_PORT  --via twingate|tailscale|wireguard|vpn|direct
+      --vpn CONNECTION (NetworkManager, for wireguard and vpn)  --prefix 1-5  --no-test
+  remote-pcs remove PC           removes the PC and its icon
+  remote-pcs list                the PCs, how they are reached and their ports
+  remote-pcs connect PC          what the icons run: turns the connection on, then ssh
+  remote-pcs ports PC            ports menu (also Ctrl+Alt+P in the PC window, or right click on
+                                 the icon → Forwarded ports)
+  remote-pcs ports PC list | add PORT_ON_THE_PC [PORT_HERE] | remove PORT_HERE | prefix [1-5]
+  remote-pcs refresh             rewrites ssh, icons and kitty files from the saved list
+  remote-pcs paste-image PC      for Ctrl+V in the windows: an image in the clipboard goes to the PC
+
+Ports: localhost only. With prefix digit 2, port 9000 of the PC is 29000 here; without, same number.
+Below 1024 they become +10000 here; 10000 and above stay the same. With the window open they change live.
+Every PC is also "ssh <pc>" (~/.ssh/remote-pcs.conf, included at the top of ~/.ssh/config).
+EOF
+    fi
+}
+
+# ---------- comandi ----------
+comando="${1:-}"
+[ $# -gt 0 ] && shift
+case "$comando" in
+    "") menu_principale ;;
+    add) add_cli "$@" ;;
+    remove) [ $# -eq 1 ] || die "Usage: remote-pcs remove PC" "Uso: remote-pcs remove PC"; togli_pc "$1" ;;
+    list) elenco_testo ;;
+    connect) [ $# -eq 1 ] || die "Usage: remote-pcs connect PC" "Uso: remote-pcs connect PC"; collega "$1" ;;
+    ports) [ $# -ge 1 ] || die "Usage: remote-pcs ports PC [list|add|remove|prefix]" "Uso: remote-pcs ports PC [list|add|remove|prefix]"; porte_cli "$@" ;;
+    refresh) aggiorna_tutto && echo "✅ $(t "ssh, icons and kitty rewritten" "ssh, icone e kitty riscritti") ($(elenco_id | wc -l) PC)." ;;
+    paste-image) [ $# -eq 1 ] || die "Usage: remote-pcs paste-image PC" "Uso: remote-pcs paste-image PC"; incolla_immagine "$1" ;;
+    help|-h|--help) aiuto ;;
+    *) die "Unknown command: $comando (remote-pcs help)" "Comando sconosciuto: $comando (remote-pcs help)" ;;
+esac

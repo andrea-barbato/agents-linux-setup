@@ -4,9 +4,9 @@
 
 Sets up an Ubuntu PC (22.04, 24.04, 26.04) or a derivative (Xubuntu, Linux Mint 21/22): updates and
 basic tools, an Ubuntu-style XFCE desktop, browsers, tmux, protection against running out of memory,
-remote access with ssh and Twingate, terminal agents (Claude Code, Codex, agy, Copilot CLI) and everyday
-programs. Every step asks first whether to do it, the answers are saved, and you can run it again
-whenever you want: whatever is already in place is left untouched.
+remote access with ssh, Twingate or Tailscale, terminal agents (Claude Code, Codex, agy, Copilot CLI)
+and everyday programs. Every step asks first whether to do it, the answers are saved, and you can run
+it again whenever you want: whatever is already in place is left untouched.
 
 This is the **public** layer: no PC names, users, addresses, tokens or work configurations. Those live
 in a separate private layer (see [below](#private-layer)).
@@ -21,20 +21,26 @@ cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
 ```
 
 At the end: a summary, things to do by hand (reboot, log in again), guided sign-ins (`./login.sh`) and,
-if there is one, the private layer. Check at any time: `./verifica.sh`. Updates: `./aggiorna.sh`.
+if there is one, the private layer. Check at any time: `./verify.sh`. Updates: `./update.sh`.
 
 All the steps, in the right order (BIOS, installation, sign-ins, Twingate, check), are in the
-**[guide](docs/GUIDA.md)** (in Italian).
+**[guide](docs/GUIDA.en.md)**.
+
+## Language
+
+At the start `setup.sh` asks for the language (English / Italiano) and remembers it: `login.sh`,
+`verify.sh`, `update.sh` and the installed tools use the same one. To change it: `--lang en` or
+`--lang it` (for example `./setup.sh --lang en`).
 
 ## Roles
 
 | Role | PC | What changes |
 |---|---|---|
-| `pc` | laptop or desktop you sit in front of, with sudo | XFCE desktop, browsers, graphical programs, Remmina |
+| `pc` | laptop or desktop you sit in front of, with sudo | XFCE desktop, browsers, graphical programs, Remmina, icons for remote PCs |
 | `server` | headless, reached through Twingate | terminal tools only; on request, a remote desktop that stays off until needed |
 
 The role is chosen on the first run (`pc` if the PC boots into a graphical session) or with
-`--ruolo pc|server`. A `server` can also be **without sudo**: the setup does the part in the home
+`--role pc|server`. A `server` can also be **without sudo**: the setup does the part in the home
 directory and prints, all together, the commands to send to whoever administers the PC.
 
 ## Sections
@@ -44,57 +50,71 @@ directory and prints, all together, the commands to send to whoever administers 
 | `base` | pc, server | updates (stays on the same release), git, curl, jq, build-essential, tmux, btop, ..., GitHub CLI from GitHub's repository, HWE kernel on request |
 | `desktop` | pc | XFCE alongside the existing desktop (on Xubuntu and Mint XFCE only what's missing), Ubuntu-style panel and theme with a copy of the previous one, `~/.xsessionrc` for X11 sessions after GNOME |
 | `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository or snap, your choice |
-| `terminale` | pc, server | tmux: mouse, copy to the clipboard, chat name above each pane, save and restore, session at boot ([guide](docs/tmux.md), in Italian) |
-| `protezioni` | pc, server | zram + earlyoom + sysctl; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
-| `accesso-remoto` | pc, server | key-only ssh, Twingate client, safeguards (never killed for lack of memory, reboot after a kernel crash), no suspend on AC power on request, Twingate connector in Docker on request |
-| `agenti` | pc, server | Claude Code, Codex, agy, Copilot CLI; Claude Code chats never deleted, status line; on request, the agent tools from GitHub (default answer: no) |
-| `programmi` | pc, server | development (Docker, Node with nvm, Python, psql, VS Code), Azure and Kubernetes, office and media, Discord, Bruno or Postman |
-| `desktop-remoto` | server | minimal XFCE + Chrome over VNC (127.0.0.1 only, with an ssh tunnel), `desktop-remoto on/off/stato` command, skill for the agents |
+| `terminal` | pc, server | tmux: mouse, copy to the clipboard, chat name above each pane, save and restore, session at boot ([guide](docs/tmux.en.md)) |
+| `protections` | pc, server | zram + earlyoom + sysctl; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
+| `remote-access` | pc, server | key-only ssh, Twingate client, safeguards (never killed for lack of memory, reboot after a kernel crash), no suspend on AC power on request, Twingate connector in Docker on request, Tailscale on request; on the pc, icons for remote PCs ([guide](docs/remote-pcs.en.md)) |
+| `agents` | pc, server | Claude Code, Codex, agy, Copilot CLI; Claude Code chats never deleted, status line; on request, the agent tools from GitHub (default answer: no) |
+| `programs` | pc, server | development (Docker, Node with nvm, Python, psql, VS Code), Azure and Kubernetes, office and media, Discord, Bruno or Postman |
+| `remote-desktop` | server | minimal XFCE + Chrome over VNC (127.0.0.1 only, with an ssh tunnel), `remote-desktop on/off/status` command, skill for the agents |
 
 Where the programs come from: from their makers' official repositories, with the key in
 `/etc/apt/keyrings` (GitHub CLI, Chrome, Mozilla, Docker, Microsoft, Kubernetes, PostgreSQL, pgAdmin,
-Twingate); from Ubuntu (LibreOffice, VLC, CopyQ, Timeshift, Remmina, TigerVNC); from Flathub (Discord,
-Bruno, Postman, OnlyOffice); from the official installers, into the home directory (Claude Code, agy);
-from npm with nvm's Node (Codex, Copilot CLI, Azure Functions Core Tools).
+Twingate, Tailscale); from Ubuntu (LibreOffice, VLC, CopyQ, Timeshift, Remmina, TigerVNC, whiptail,
+xclip); from Flathub (Discord, Bruno, Postman, OnlyOffice); from the official installers, into the home
+directory (Claude Code, agy); the official kitty, a pinned version checked with sha256, in
+`~/.local/kitty.app`; from npm with nvm's Node (Codex, Copilot CLI, Azure Functions Core Tools).
+
+### Remote access: Tailscale and remote PCs
+
+- **Tailscale** (on request, default answer: no): an alternative to Twingate, handy between your own
+  PCs. Install it on both, sign in with `./login.sh tailscale` and they find each other by name: no
+  ports opened on the router, and it works without a public IP.
+- **Remote PCs** (`remote-pcs`, on the pc, default answer: yes): icons that open a terminal already
+  connected to another PC, inside its tmux, with the forwarded ports picked from a menu. They get there
+  through Twingate, Tailscale, WireGuard or another NetworkManager VPN, or over a direct network.
+  Everything is in the **[remote PCs guide](docs/remote-pcs.en.md)**.
 
 ## Options
 
 ```bash
-./setup.sh                    # all the sections for the role
-./setup.sh --sezione NOME     # only that section (can be repeated)
-./setup.sh --chiedi           # asks again even for the choices already saved
-./setup.sh --predefinite      # no questions: saved choices or the defaults
-./setup.sh --ruolo server     # role without the question
-./setup.sh --senza-sudo       # only the part in the home directory
-./setup.sh --elenco           # sections and saved choices
+./setup.sh                      # all the sections for the role
+./setup.sh --section NAME       # only that section (can be repeated)
+./setup.sh --ask                # asks again even for the choices already saved (and the language)
+./setup.sh --defaults           # no questions: saved choices or the defaults
+./setup.sh --role server        # role without the question
+./setup.sh --no-sudo            # only the part in the home directory
+./setup.sh --lang it            # language of the messages, en or it (it is saved)
+./setup.sh --list               # sections and saved choices
 ```
 
 The choices are in `~/.config/agents-linux-setup/scelte` (one `chiave=valore`, i.e. key=value, line
 each): you can also delete them by hand. Each section can also be run on its own:
-`./sezioni/04-terminale.sh`.
+`./sections/04-terminal.sh`.
 
 ## Private layer
 
 Whatever is yours alone (PC names, `~/.ssh/config`, pgAdmin servers, PWA launchers, work projects) goes
 in a separate private repository. Two hooks:
 
-- **`~/.config/agents-linux-setup/dopo.sh`**: if it exists, `setup.sh` runs it at the end of a full
+- **`~/.config/agents-linux-setup/after.sh`**: if it exists, `setup.sh` runs it at the end of a full
   run, only if it's yours and nobody else can modify it. It receives `LINUX_SETUP_DIR`,
-  `LINUX_SETUP_RUOLO` (`pc`/`server`), `LINUX_SETUP_SUDO` (`1`/`0`) and `LINUX_SETUP_BASE` (for
+  `LINUX_SETUP_ROLE` (`pc`/`server`), `LINUX_SETUP_SUDO` (`1`/`0`) and `LINUX_SETUP_BASE` (for
   example `noble`). It's usually one line that runs the private repository's script.
-- **`~/.config/agents-linux-setup/lanciatori.txt`**: extra icons in the XFCE panel, same format as
-  `desktop/xfce/lanciatori.txt` (`.desktop` file names or full paths).
+- **`~/.config/agents-linux-setup/launchers.txt`**: extra icons in the XFCE panel, same format as
+  `desktop/xfce/launchers.txt` (`.desktop` file names or full paths).
 
-The agent tools of the `agenti` section (Telegram/Discord bridge, Claude account switching, automatic
+The agent tools of the `agents` section (Telegram/Discord bridge, Claude account switching, automatic
 Codex resume, chatport, chat search) come from the repositories of the `andrea-barbato` GitHub account,
-only if you answer yes (the default answer is no). A different account: `GITHUB_PROPRIETARIO=account
-./setup.sh`; a different list: `STRUMENTI_PERSONALI_LISTA="repo1 repo2"`.
+only if you answer yes (the default answer is no). A different account: `GITHUB_OWNER=account
+./setup.sh`; a different list: `PERSONAL_TOOLS="repo1 repo2"`.
 
 ## Documentation
 
-- **[docs/GUIDA.md](docs/GUIDA.md)**: how it works, procedure for a new PC, servers without sudo,
+- **[docs/GUIDA.en.md](docs/GUIDA.en.md)**: how it works, procedure for a new PC, servers without sudo,
   daily use, troubleshooting, the system files it writes.
-- **[docs/tmux.md](docs/tmux.md)**: tmux quick guide.
+- **[docs/tmux.en.md](docs/tmux.en.md)**: tmux quick guide.
+- **[docs/remote-pcs.en.md](docs/remote-pcs.en.md)**: icons for remote PCs, forwarded ports, Tailscale
+  and VPNs.
 
 ## License
 

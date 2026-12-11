@@ -1,0 +1,382 @@
+#!/bin/bash
+# twingate-connector — crea e tiene in piedi il connector Twingate in Docker su questo PC.
+# Installato in ~/.local/bin da agents-linux-setup (sezione remote-access). Niente sudo: basta il gruppo docker.
+#
+# Il connector apre la strada dalla rete Twingate a questo PC: la risorsa Twingate punta a 172.17.0.1
+# (il PC visto da dentro Docker) con un alias, per esempio mio-pc.internal, e porta 22.
+#
+# COMANDI:
+#   create            crea il connector: chiede rete e token (i token NON si vedono mentre li incolli e non
+#                     finiscono sulla riga di comando: passano a Docker con un file temporaneo leggibile
+#                     solo da te, cancellato subito). I token li dai tu, presi dalla console di Twingate
+#                     (Remote Network -> Add Connector -> Docker); restano solo dentro il container.
+#   watch             un controllo: se il connector e' bloccato lo riavvia. Bloccato vuol dire:
+#                     - dopo l'ultimo stato ha ricevuto "access denied" da piu' di 2 minuti, oppure
+#                     - e' fermo in uno stato diverso da Online da piu' di 10 minuti.
+#                     Non lo tocca nei 10 minuti dopo un avvio, ne' se e' stato fermato a mano.
+#   install-watchdog  il controllo ogni 5 minuti (timer utente systemd; con il linger parte anche senza
+#                     accesso). Log: journalctl --user -u twingate-connector-watchdog
+#   fix-dns           ricrea il container identico ma con DNS propri (1.1.1.1, 9.9.9.9 e, di riserva, quello
+#                     del client Twingate): cosi' non dipende dal DNS del PC. L'accesso remoto cade per
+#                     circa 10 secondi; se il nuovo non va Online entro 90 s rimette quello di prima.
+#   update            scarica l'ultima immagine e, se e' cambiata, ricrea il container come fix-dns. Gira
+#                     come servizio utente staccato dal terminale: se lo lanci via ssh attraverso questo
+#                     stesso connector la connessione cade per qualche secondo, ma il lavoro arriva in
+#                     fondo. Esito: journalctl --user -u twingate-connector-update
+#   status            stato del connector, DNS e controllo automatico
+#
+# USO:  twingate-connector create|status|watch|install-watchdog|fix-dns|update   (--help: l'aiuto)
+set -euo pipefail
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
+# file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui)
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+USER="${USER:-$(id -un)}"
+
+IMAGE="twingate/connector:latest"
+DNS_SERVERS="${TWINGATE_CONNECTOR_DNS:-1.1.1.1 9.9.9.9 100.95.0.251}"
+UNIT="twingate-connector-watchdog"
+UNIT_DIR="$HOME/.config/systemd/user"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+GRACE_AFTER_START=600
+GRACE_AFTER_DENIED=120
+GRACE_NOT_ONLINE=600
+
+usage() {
+    if [ "$LINGUA" = it ]; then
+        cat <<'EOF'
+twingate-connector — crea e tiene in piedi il connector Twingate in Docker su questo PC.
+Niente sudo: basta il gruppo docker. La risorsa Twingate di questo PC punta a 172.17.0.1 (il PC visto
+da dentro Docker) con un alias, per esempio mio-pc.internal, e porta 22.
+
+USO:  twingate-connector create|status|watch|install-watchdog|fix-dns|update
+  create            crea il connector: chiede rete e token (i token NON si vedono mentre li incolli e non
+                    finiscono sulla riga di comando). I token li dai tu, presi dalla console di Twingate
+                    (Remote Network -> Add Connector -> Docker); restano solo dentro il container.
+  status            stato del connector, DNS e controllo automatico (di serie)
+  watch             un controllo: se il connector e' bloccato lo riavvia. Bloccato vuol dire:
+                    - dopo l'ultimo stato ha ricevuto "access denied" da piu' di 2 minuti, oppure
+                    - e' fermo in uno stato diverso da Online da piu' di 10 minuti.
+                    Non lo tocca nei 10 minuti dopo un avvio, ne' se e' stato fermato a mano.
+  install-watchdog  il controllo ogni 5 minuti (timer utente systemd; con il linger parte anche senza
+                    accesso). Log: journalctl --user -u twingate-connector-watchdog
+  fix-dns           ricrea il container identico ma con DNS propri (1.1.1.1, 9.9.9.9 e, di riserva, quello
+                    del client Twingate): cosi' non dipende dal DNS del PC. L'accesso remoto cade per
+                    circa 10 secondi; se il nuovo non va Online entro 90 s rimette quello di prima.
+  update            scarica l'ultima immagine e, se e' cambiata, ricrea il container come fix-dns. Gira
+                    come servizio utente staccato dal terminale: se lo lanci via ssh attraverso questo
+                    stesso connector la connessione cade per qualche secondo, ma il lavoro arriva in
+                    fondo. Esito: journalctl --user -u twingate-connector-update
+EOF
+    else
+        cat <<'EOF'
+twingate-connector — creates the Twingate connector in Docker on this PC and keeps it running.
+No sudo: the docker group is enough. This PC's Twingate resource points to 172.17.0.1 (the PC as seen
+from inside Docker) with an alias, for example my-pc.internal, and port 22.
+
+USAGE:  twingate-connector create|status|watch|install-watchdog|fix-dns|update
+  create            creates the connector: asks for the network and the tokens (the tokens do NOT show
+                    while you paste them and never end up on a command line). You get the tokens from
+                    the Twingate console (Remote Network -> Add Connector -> Docker); they stay only
+                    inside the container.
+  status            state of the connector, DNS and automatic check (the default)
+  watch             one check: if the connector is stuck, restarts it. Stuck means:
+                    - after its last state it got "access denied" more than 2 minutes ago, or
+                    - it has been in a state other than Online for more than 10 minutes.
+                    It leaves it alone for 10 minutes after a start, and if it was stopped by hand.
+  install-watchdog  the check every 5 minutes (systemd user timer; with linger it runs even without
+                    a login). Log: journalctl --user -u twingate-connector-watchdog
+  fix-dns           recreates the same container but with its own DNS (1.1.1.1, 9.9.9.9 and, as a
+                    fallback, the Twingate client's one): so it does not depend on the PC's DNS. Remote
+                    access drops for about 10 seconds; if the new one is not Online within 90 s, the
+                    old one is put back.
+  update            pulls the latest image and, if it changed, recreates the container like fix-dns. It
+                    runs as a user service detached from the terminal: if you start it over ssh through
+                    this same connector the connection drops for a few seconds, but the job finishes.
+                    Result: journalctl --user -u twingate-connector-update
+EOF
+    fi
+}
+
+connectors() {
+    docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null \
+        | awk '$1 ~ /^twingate-/ || $2 ~ /^twingate\/connector/ { print $1 }'
+}
+
+# file temporaneo per i token: in /run/user (solo memoria), permessi 600, cancellato all'uscita
+envfile=""
+nuovo_envfile() {
+    envfile=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/twingate-env.XXXXXX")
+    chmod 600 "$envfile"
+    trap 'rm -f "${envfile:-}"' EXIT
+}
+
+dns_args() {
+    local d
+    DNS_ARGS=()
+    for d in $DNS_SERVERS; do DNS_ARGS+=(--dns "$d"); done
+}
+
+aspetta_online() {  # $1 container, $2 da quando: 0 se va Online entro 90 s
+    local i
+    for i in $(seq 18); do
+        sleep 5
+        docker logs --since "$2" "$1" 2>&1 | grep 'State: Online' >/dev/null && return 0
+        [ "$i" -eq 6 ] && echo "   ... $(t "waiting for it to go Online" "aspetto che vada Online")"
+    done
+    return 1
+}
+
+cmd_crea() {
+    local rete nome tok since c
+    command -v docker >/dev/null 2>&1 || { echo "❌ $(t "Docker is not installed." "Docker non c'e'.")"; exit 1; }
+    docker info >/dev/null 2>&1 || { echo "❌ $(t "Docker does not answer (are you in the docker group? log out and back in after the setup)." \
+        "Docker non risponde (sei nel gruppo docker? esci e rientra dopo il setup).")"; exit 1; }
+    c=$(connectors | sed -n 1p)
+    if [ -n "$c" ]; then
+        echo "✅ $(t "There is already a connector: $c. To redo it: docker rm -f $c, then create again." \
+            "C'e' gia' un connector: $c. Per rifarlo: docker rm -f $c, poi di nuovo create.")"
+        return 0
+    fi
+    [ -t 0 ] || { echo "❌ $(t "A terminal is needed: it asks for the tokens." "Serve un terminale: chiede i token.")"; exit 1; }
+    t "From the Twingate console: Remote Networks -> this PC's network -> Add Connector -> Docker." \
+        "Dalla console di Twingate: Remote Networks -> la rete di questo PC -> Add Connector -> Docker."; echo
+    t "Copy the values from there, one at a time (the tokens do not show while you paste them)." \
+        "Copia da li' i valori, uno alla volta (i token non si vedono mentre li incolli)."; echo
+    read -r -p "$(t "Twingate network (the part before .twingate.com): " "Rete Twingate (la parte prima di .twingate.com): ")" rete
+    [[ "$rete" =~ ^[A-Za-z0-9-]+$ ]] || { echo "❌ $(t "Invalid network name." "Nome della rete non valido.")"; exit 1; }
+    read -r -p "$(t "Connector name" "Nome del connector") [$(hostname -s)]: " nome
+    nome="${nome:-$(hostname -s)}"
+    [[ "$nome" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "❌ $(t "Invalid name." "Nome non valido.")"; exit 1; }
+    nuovo_envfile
+    {
+        echo "TWINGATE_NETWORK=$rete"
+        read -r -s -p "TWINGATE_ACCESS_TOKEN: " tok; echo >&2
+        [ -n "$tok" ] || { echo "❌ $(t "Empty token." "Token vuoto.")" >&2; exit 1; }
+        echo "TWINGATE_ACCESS_TOKEN=$tok"
+        read -r -s -p "TWINGATE_REFRESH_TOKEN: " tok; echo >&2
+        [ -n "$tok" ] || { echo "❌ $(t "Empty token." "Token vuoto.")" >&2; exit 1; }
+        echo "TWINGATE_REFRESH_TOKEN=$tok"
+        echo "TWINGATE_LABEL_HOSTNAME=$(hostname)"
+        echo "TWINGATE_LABEL_DEPLOYED_BY=docker"
+    } > "$envfile"
+    tok=""
+    dns_args
+    since=$(date -u +%Y-%m-%dT%H:%M:%S)
+    echo "🚀 $(t "Creating" "Creo") twingate-$nome ($IMAGE, DNS: $DNS_SERVERS)..."
+    docker run -d --name "twingate-$nome" --restart unless-stopped --pull always \
+        --sysctl net.ipv4.ping_group_range="0 2147483647" --env-file "$envfile" "${DNS_ARGS[@]}" "$IMAGE" >/dev/null
+    rm -f "$envfile"
+    if aspetta_online "twingate-$nome" "$since"; then
+        echo "✅ Connector twingate-$nome Online."
+    else
+        echo "⚠️ $(t "Not Online yet: look at docker logs twingate-$nome (wrong tokens? right network?)." \
+            "Non e' ancora Online: guarda docker logs twingate-$nome (token sbagliati? rete giusta?).")"
+    fi
+    cmd_install_watchdog
+    echo "ℹ️ $(t "In the Twingate console, this PC's resource points to 172.17.0.1, port 22, with an alias." \
+        "Nella console di Twingate la risorsa di questo PC punta a 172.17.0.1, porta 22, con un alias.")"
+}
+
+# Legge le righe di log (con --timestamps) su stdin e dice cosa fare: "ok ..." oppure "restart <motivo>".
+# $1 = ora in secondi; separata per poterla provare con log finti. La prima parola (ok/restart) non si
+# traduce: la legge watch_one.
+decide() {
+    local now="$1" last ts msg age
+    last=$(grep -E 'State: |access denied' | tail -1 || true)
+    if [ -z "$last" ]; then
+        echo "ok $(t "no state in the logs" "nessuno stato nei log")"
+        return
+    fi
+    ts=$(date -d "${last%% *}" +%s 2>/dev/null || echo "$now")
+    msg=${last#* }
+    age=$((now - ts))
+    case "$msg" in
+        *"access denied"*)
+            if [ "$age" -ge "$GRACE_AFTER_DENIED" ]; then
+                echo "restart $(t "authorization denied ${age}s ago and no new state" "autorizzazione rifiutata da ${age}s e nessun nuovo stato")"
+            else
+                echo "ok $(t "authorization denied a moment ago, waiting" "autorizzazione rifiutata da poco, aspetto")"
+            fi ;;
+        *"State: Online"*)
+            echo "ok Online" ;;
+        *)
+            if [ "$age" -ge "$GRACE_NOT_ONLINE" ]; then
+                echo "restart $(t "stuck on '${msg##*State: }' for ${age}s" "fermo su '${msg##*State: }' da ${age}s")"
+            else
+                echo "ok $(t "starting" "in avvio") (${msg##*State: })"
+            fi ;;
+    esac
+}
+
+watch_one() {
+    local c="$1" state started now age verdict
+    state=$(docker inspect -f '{{.State.Status}}' "$c")
+    if [ "$state" != "running" ]; then
+        # fermato a mano o in riavvio: ci pensa la politica di riavvio di Docker
+        echo "$c: $state, $(t "leaving it alone" "non lo tocco")"
+        return
+    fi
+    started=$(docker inspect -f '{{.State.StartedAt}}' "$c")
+    now=$(date +%s)
+    age=$((now - $(date -d "$started" +%s)))
+    if [ "$age" -lt "$GRACE_AFTER_START" ]; then
+        echo "$c: $(t "started ${age}s ago, waiting" "avviato da ${age}s, aspetto")"
+        return
+    fi
+    verdict=$(docker logs --timestamps --since "$started" "$c" 2>&1 | decide "$now")
+    if [ "${verdict%% *}" = "restart" ]; then
+        echo "$c: $(t "STUCK" "BLOCCATO") (${verdict#restart }): $(t "restarting it" "lo riavvio")"
+        docker restart "$c" >/dev/null
+        notify-send -u critical -i network-error "Twingate" \
+            "$(t "Connector stuck (${verdict#restart }): restarted automatically." \
+                "Connector bloccato (${verdict#restart }): riavviato in automatico.")" >/dev/null 2>&1 || true
+    else
+        echo "$c: ${verdict#ok }"
+    fi
+}
+
+cmd_watch() {
+    local c found=0
+    for c in $(connectors); do
+        found=1
+        watch_one "$c"
+    done
+    [ "$found" -eq 1 ] || { t "no Twingate connector on this PC" "nessun connector Twingate su questo PC"; echo; }
+}
+
+cmd_install_watchdog() {
+    mkdir -p "$UNIT_DIR"
+    cat > "$UNIT_DIR/$UNIT.service" <<EOF
+# Scritto da twingate-connector install-watchdog (agents-linux-setup)
+[Unit]
+Description=$(t "Restarts the Twingate connector if it is stuck" "Riavvia il connector Twingate se e' bloccato")
+
+[Service]
+Type=oneshot
+ExecStart=$SELF watch
+EOF
+    cat > "$UNIT_DIR/$UNIT.timer" <<EOF
+# Scritto da twingate-connector install-watchdog (agents-linux-setup)
+[Unit]
+Description=$(t "Checks the Twingate connector every 5 minutes" "Controlla il connector Twingate ogni 5 minuti")
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$UNIT.timer" >/dev/null 2>&1
+    if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
+        echo "⚠️ $(t "Linger is off: the check only starts after a login (loginctl enable-linger $USER)" \
+            "Linger non attivo: il controllo parte solo dopo un accesso (loginctl enable-linger $USER)")"
+    fi
+    echo "✅ $(t "Automatic check of the connector every 5 minutes ($UNIT.timer)." \
+        "Controllo automatico del connector ogni 5 minuti ($UNIT.timer).")"
+}
+
+cmd_fix_dns() {
+    local c old image rc=0 since d
+    c=$(connectors | sed -n 1p)
+    [ -n "$c" ] || { echo "❌ $(t "No Twingate connector on this PC (twingate-connector create)." \
+        "Nessun connector Twingate su questo PC (twingate-connector create).")"; exit 1; }
+    old="$c-old"
+    image=$(docker inspect -f '{{.Config.Image}}' "$c")
+    local sysctl_args=() cap_args=()
+    dns_args
+    while IFS= read -r d; do
+        [ -n "$d" ] && sysctl_args+=(--sysctl "$d")
+    done < <(docker inspect -f '{{range $k, $v := .HostConfig.Sysctls}}{{$k}}={{$v}}{{println}}{{end}}' "$c")
+    while IFS= read -r d; do
+        [ -n "$d" ] && cap_args+=(--cap-add "$d")
+    done < <(docker inspect -f '{{range .HostConfig.CapAdd}}{{println .}}{{end}}' "$c")
+    nuovo_envfile
+    # tutte le TWINGATE_* del container (token, rete, etichette), tranne quelle che mette l'immagine
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" \
+        | grep -E '^TWINGATE_[A-Z_]+=' | grep -vE '^TWINGATE_(API_ENDPOINT|CRASH_REPORTING_DIR)=' > "$envfile"
+    grep -q '^TWINGATE_ACCESS_TOKEN=' "$envfile" || { echo "❌ $(t "Tokens not found in the container: not touching anything." \
+        "Token non trovati nel container: non tocco niente.")"; exit 1; }
+
+    echo "🔁 $(t "Recreating $c with DNS: $DNS_SERVERS (remote access down for a few seconds)..." \
+        "Ricreo $c con DNS: $DNS_SERVERS (accesso remoto giu' per qualche secondo)...")"
+    docker rm -f "$old" >/dev/null 2>&1 || true
+    docker rename "$c" "$old"
+    # stessi token: il vecchio va fermato prima di avviare il nuovo
+    docker stop "$old" >/dev/null
+    since=$(date -u +%Y-%m-%dT%H:%M:%S)
+    docker run -d --name "$c" --restart unless-stopped --env-file "$envfile" \
+        "${sysctl_args[@]}" "${cap_args[@]}" "${DNS_ARGS[@]}" "$image" >/dev/null || rc=$?
+    rm -f "$envfile"
+    if [ "$rc" -eq 0 ] && aspetta_online "$c" "$since"; then
+        docker rm "$old" >/dev/null
+        echo "✅ $(t "Connector Online with the new DNS" "Connector Online con i nuovi DNS"): $(docker inspect -f '{{.HostConfig.Dns}}' "$c")"
+    else
+        echo "❌ $(t "The new connector did not go Online: putting back the old one." \
+            "Il nuovo connector non e' andato Online: rimetto quello di prima.")"
+        docker rm -f "$c" >/dev/null 2>&1 || true
+        docker rename "$old" "$c"
+        docker start "$c" >/dev/null
+        exit 1
+    fi
+}
+
+cmd_update() {
+    local c image cur new unit="twingate-connector-update"
+    if [ -z "${TWINGATE_AGGIORNA_STACCATO:-}" ]; then
+        # da qui in poi la connessione ssh puo' cadere: il resto lo fa un servizio utente
+        systemd-run --user --quiet --collect --unit "$unit" --setenv TWINGATE_AGGIORNA_STACCATO=1 \
+            --setenv LINUX_SETUP_LANG="$LINGUA" /bin/bash "$SELF" update \
+            || { echo "❌ $(t "systemd-run failed: not touching anything." "systemd-run non riuscito: non tocco niente.")"; exit 1; }
+        echo "⏳ $(t "Update started ($unit). If the connection drops, reconnect in a minute and look at:" \
+            "Aggiornamento avviato ($unit). Se la connessione cade, ricollegati tra un minuto e guarda:")"
+        echo "   journalctl --user -u $unit -o cat"
+        while systemctl --user is-active -q "$unit" 2>/dev/null; do sleep 2; done
+        journalctl --user -u "$unit" -o cat --since "-10min" 2>/dev/null | grep -v '^Started\|^Finished\|^Stopped' || true
+        return
+    fi
+    c=$(connectors | sed -n 1p)
+    [ -n "$c" ] || { echo "❌ $(t "No Twingate connector on this PC." "Nessun connector Twingate su questo PC.")"; exit 1; }
+    image=$(docker inspect -f '{{.Config.Image}}' "$c")
+    docker pull -q "$image" >/dev/null || { echo "❌ $(t "docker pull $image failed: not touching anything." \
+        "docker pull $image non riuscito: non tocco niente.")"; exit 1; }
+    cur=$(docker inspect -f '{{.Image}}' "$c")
+    new=$(docker image inspect -f '{{.Id}}' "$image")
+    if [ "$cur" = "$new" ]; then
+        echo "✅ $(t "$c already uses the latest $image." "$c usa gia' l'ultima $image.")"
+        return
+    fi
+    echo "⬆️ $image: $(t "new image from" "immagine nuova del") $(docker image inspect -f '{{.Created}}' "$new" | cut -c1-10)."
+    # fix-dns ricrea dal nome dell'immagine, che ora indica quella nuova; il vecchio container (se il
+    # nuovo non va Online torna lui) tiene la sua
+    cmd_fix_dns
+    docker image rm "$cur" >/dev/null 2>&1 || true
+}
+
+cmd_status() {
+    local c found=0
+    for c in $(connectors); do
+        found=1
+        echo "🔌 $c: $(docker inspect -f "{{.State.Status}}, $(t started avviato) {{.State.StartedAt}}" "$c")"
+        echo "   $(t "last state" "ultimo stato"): $(docker logs --timestamps "$c" 2>&1 | grep -E 'State: |access denied' | tail -1 | cut -c1-90)"
+        echo "   DNS: $(docker inspect -f '{{.HostConfig.Dns}}' "$c") ($(t "empty = the PC's ones" "vuoto = quelli del PC"))"
+    done
+    [ "$found" -eq 1 ] || { t "no Twingate connector on this PC (twingate-connector create)" \
+        "nessun connector Twingate su questo PC (twingate-connector create)"; echo; }
+    echo "⏱️ $(t "automatic check" "controllo automatico"): $(systemctl --user is-active "$UNIT.timer" 2>/dev/null || true)," \
+        "$(t "at boot" "all'avvio"): $(systemctl --user is-enabled "$UNIT.timer" 2>/dev/null || true)"
+}
+
+case "${1:-status}" in
+    create) cmd_crea ;;
+    watch) cmd_watch ;;
+    install-watchdog) cmd_install_watchdog ;;
+    fix-dns) cmd_fix_dns ;;
+    update) cmd_update ;;
+    status) cmd_status ;;
+    -h|--help) usage ;;
+    *) echo "$(t "Usage" "Uso"): $0 create|status|watch|install-watchdog|fix-dns|update (--help)"; exit 2 ;;
+esac

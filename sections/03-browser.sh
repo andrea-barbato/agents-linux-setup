@@ -5,22 +5,24 @@
 #   snap quello di Ubuntu, com'e'.
 # Su Linux Mint Firefox e' gia' un .deb (di Mint): lo lascia com'e'.
 # Chrome solo su PC amd64: Google non lo fa per arm64.
-# Da sola: ./sezioni/03-browser.sh [--chiedi] [--predefinite]
+# Da sola: ./sections/03-browser.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
 
-# shellcheck source=../lib/comune.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/comune.sh"
+# shellcheck source=../lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
 # impronta della chiave di packages.mozilla.org, dalle istruzioni di Mozilla
 MOZILLA_IMPRONTA=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 
 installa_chrome() {
+    local v
     if [ "$ARCH" != amd64 ]; then
-        info "Google Chrome esiste solo per amd64 (qui $ARCH): salto."
+        info "Google Chrome only exists for amd64 (here $ARCH): skipping." "Google Chrome esiste solo per amd64 (qui $ARCH): salto."
         return 0
     fi
     if installato google-chrome-stable; then
         # il pacchetto di Chrome tiene aggiornato da solo il suo repository (google-chrome.sources)
-        ok "Google Chrome gia' installato: $(google-chrome --version 2>/dev/null)"
+        v="$(google-chrome --version 2>/dev/null)" || true
+        ok "Google Chrome already installed: $v" "Google Chrome gia' installato: $v"
         return 0
     fi
     # Al primo giro il repository con la chiave di Google; il pacchetto, installandosi, lo converte nel
@@ -39,7 +41,7 @@ firefox_da_mozilla() { LC_ALL=C apt-cache policy firefox 2>/dev/null | grep -A1 
 firefox_deb_vero() { installato firefox && ! LC_ALL=C dpkg-query -W -f='${Version}' firefox 2>/dev/null | grep snap >/dev/null; }
 
 firefox_mozilla() {
-    local pin=/etc/apt/preferences.d/mozilla
+    local pin=/etc/apt/preferences.d/mozilla v
     aggiungi_repo mozilla https://packages.mozilla.org/apt/repo-signing-key.gpg \
         https://packages.mozilla.org/apt mozilla main "" "$MOZILLA_IMPRONTA"
     if [ "$SUDO_OK" != 1 ]; then
@@ -55,34 +57,39 @@ firefox_mozilla() {
         if [ -d "$HOME/snap/firefox/common/.mozilla/firefox" ] && [ ! -d "$HOME/.mozilla/firefox" ]; then
             mkdir -p "$HOME/.mozilla"
             cp -a "$HOME/snap/firefox/common/.mozilla/firefox" "$HOME/.mozilla/"
-            ok "Profilo di Firefox copiato dallo snap in ~/.mozilla/firefox (l'originale resta in ~/snap/firefox)"
+            ok "Firefox profile copied from the snap to ~/.mozilla/firefox (the original stays in ~/snap/firefox)" \
+               "Profilo di Firefox copiato dallo snap in ~/.mozilla/firefox (l'originale resta in ~/snap/firefox)"
         fi
         pkill -x firefox 2>/dev/null || true
-        passo "Tolgo lo snap di Firefox"
+        passo "Removing the Firefox snap" "Tolgo lo snap di Firefox"
         sudo snap remove firefox
     fi
     apt_update
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades firefox
     case "${LANG:-}" in it_*) installa_se_esistono firefox-l10n-it ;; esac
-    ok "Firefox dal repository di Mozilla: $(firefox --version 2>/dev/null)"
+    v="$(firefox --version 2>/dev/null)" || true
+    ok "Firefox from the Mozilla repository: $v" "Firefox dal repository di Mozilla: $v"
 }
 
 installa_firefox() {
+    local v
     if firefox_da_mozilla; then
-        ok "Firefox gia' dal repository di Mozilla"
+        ok "Firefox already from the Mozilla repository" "Firefox gia' dal repository di Mozilla"
         return 0
     fi
     if firefox_deb_vero && ! firefox_snap; then
-        ok "Firefox gia' installato come .deb ($(dpkg-query -W -f='${Version}' firefox)): lo lascio"
+        v="$(dpkg-query -W -f='${Version}' firefox)" || true
+        ok "Firefox already installed as a .deb ($v): leaving it" "Firefox gia' installato come .deb ($v): lo lascio"
         return 0
     fi
-    info "Firefox: il .deb di Mozilla e' piu' leggero dello snap e si aggiorna con apt."
-    chiedi_tra browser.firefox "Firefox da dove?" deb deb snap
+    info "Firefox: the Mozilla .deb is lighter than the snap and updates with apt." \
+         "Firefox: il .deb di Mozilla e' piu' leggero dello snap e si aggiorna con apt."
+    chiedi_tra browser.firefox "Where should Firefox come from?" "Firefox da dove?" deb deb snap
     case "$RISPOSTA" in
         deb) firefox_mozilla ;;
         snap)
             if firefox_snap; then
-                ok "Firefox resta lo snap"
+                ok "Firefox stays a snap" "Firefox resta lo snap"
             elif [ "$SUDO_OK" = 1 ] && ha snap; then
                 sudo snap install firefox
             else
@@ -92,9 +99,16 @@ installa_firefox() {
 }
 
 sezione_browser() {
+    local chrome firefox
     installa_chrome
     installa_firefox
-    annota "✅ browser: Chrome $(ha google-chrome && echo si || echo no), Firefox $(firefox_da_mozilla && echo 'deb di Mozilla' || { firefox_snap && echo snap; } || { firefox_deb_vero && echo deb; } || echo no)"
+    chrome="$(si_no "$(ha google-chrome && echo si || echo no)")"
+    if firefox_da_mozilla; then firefox="$(t "Mozilla deb" "deb di Mozilla")"
+    elif firefox_snap; then firefox=snap
+    elif firefox_deb_vero; then firefox=deb
+    else firefox="$(t no no)"
+    fi
+    annota "✅ browser: Chrome $chrome, Firefox $firefox"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

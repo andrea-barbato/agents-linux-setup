@@ -1,9 +1,11 @@
 # Guida: preparare un PC Ubuntu da usare anche da remoto
 
+Italiano · [English](GUIDA.en.md)
+
 ## Indice
 
 1. [Come funziona](#1-come-funziona)
-2. [Cosa c'è nel repository](#2-cosa-ce-nel-repository)
+2. [Cosa c'è nel repository](#2-cosa-cè-nel-repository)
 3. [Preparare un PC nuovo](#3-preparare-un-pc-nuovo)
 4. [Server senza sudo](#4-server-senza-sudo)
 5. [Uso quotidiano](#5-uso-quotidiano)
@@ -15,7 +17,7 @@
 **Due livelli.** Questo repository è il livello **pubblico**: tutto quello che vale per qualsiasi PC
 (programmi, protezioni, tmux, accesso remoto, agent da terminale). Il livello **privato** (un tuo
 repository a parte) aggiunge il resto: nomi dei PC, configurazioni ssh e database di lavoro, lanciatori
-del pannello che puntano a cose tue. Si aggancia con `~/.config/agents-linux-setup/dopo.sh`, che `setup.sh`
+del pannello che puntano a cose tue. Si aggancia con `~/.config/agents-linux-setup/after.sh`, che `setup.sh`
 lancia alla fine (vedi il [README](../README.md#livello-privato)).
 
 **Due ruoli.**
@@ -26,7 +28,10 @@ lancia alla fine (vedi il [README](../README.md#livello-privato)).
 
 **Domande una volta sola.** Ogni sezione chiede prima se farla, e ogni scelta resta in
 `~/.config/agents-linux-setup/scelte` (righe `chiave=valore`). Rilanciando `./setup.sh` non chiede di nuovo e
-non tocca quello che è già a posto; `--chiedi` richiede tutto.
+non tocca quello che è già a posto; `--ask` richiede tutto.
+
+**Due lingue.** All'inizio `setup.sh` chiede la lingua (English / Italiano) e se la ricorda: `login.sh`,
+`verify.sh`, `update.sh` e gli strumenti installati usano la stessa. `--lang en` o `--lang it` la cambia.
 
 **Accesso remoto**, quando un PC deve essere raggiungibile da fuori:
 
@@ -53,30 +58,37 @@ non tocca quello che è già a posto; `--chiedi` richiede tutto.
   memoria esaurita; il connector viene riavviato se si blocca; con l'alimentatore il PC non si sospende
   (se lo scegli); dopo un crash del kernel si riavvia da solo.
 
+**Tailscale**, in alternativa a Twingate (a richiesta, risposta predefinita no): comodo tra i tuoi PC.
+Lo installi su tutti e due, fai l'accesso e si trovano per nome; niente porte aperte sul router,
+funziona anche senza IP pubblico. Vedi il [passo F](#f-in-alternativa-tailscale).
+
+**PC remoti** (sul `pc`): icone che aprono un terminale già collegato a un altro PC, dentro il suo tmux,
+con le porte inoltrate scelte da un menu. Guida: [remote-pcs.md](remote-pcs.md).
+
 ## 2. Cosa c'è nel repository
 
 | Percorso | Cosa fa |
 |---|---|
-| `setup.sh` | Il setup: rileva distribuzione e ruolo, poi le sezioni, il riepilogo, gli accessi guidati e `dopo.sh`. |
-| `sezioni/01-base.sh` | Aggiornamenti, strumenti di base, GitHub CLI dal repository di GitHub, kernel HWE a richiesta. |
-| `sezioni/02-desktop.sh` | (pc) XFCE con pannello e tema in stile Ubuntu, `~/.xsessionrc` per le sessioni X11 dopo GNOME. |
-| `sezioni/03-browser.sh` | (pc) Google Chrome; Firefox dal repository di Mozilla o snap. |
-| `sezioni/04-terminale.sh` | tmux (vedi [tmux.md](tmux.md)). |
-| `sezioni/05-protezioni.sh` | Memoria esaurita (zram, earlyoom, sysctl), difese per gli agent, cartelle private, driver NVIDIA. |
-| `sezioni/06-accesso-remoto.sh` | ssh solo a chiave, client Twingate, protezioni, niente sospensione, connector, Remmina. |
-| `sezioni/07-agenti.sh` | Claude Code, Codex, agy, Copilot CLI, impostazioni di Claude Code, strumenti personali. |
-| `sezioni/08-programmi.sh` | Sviluppo, Azure e Kubernetes, ufficio e media, Discord, client per le API. |
-| `sezioni/09-desktop-remoto.sh` | (server) desktop leggero su VNC, spento finché non serve, e la skill per gli agent. |
-| `login.sh` | Accessi guidati (GitHub, git, ssh, agent, Twingate, bridge, ...); `--elenco` solo lo stato. |
-| `verifica.sh` | Controllo in sola lettura, sezione per sezione (✅ ⚠️ ❌). |
-| `aggiorna.sh` | Aggiorna sistema, agent, strumenti e configurazione. |
-| `lib/comune.sh` | Funzioni comuni (domande, apt, repository, Flathub, nvm). |
-| `strumenti/` | Script che le sezioni usano e che si possono lanciare da soli (quasi tutti hanno `--check`). |
-| `desktop/xfce/` | Pannello XFCE: `installa.sh`, `lanciatori.txt`, il blocco di `~/.xsessionrc`. |
-| `skills/desktop-remoto/` | Skill per Claude Code e Codex: quando accendere il desktop remoto e di spegnerlo dopo. |
+| `setup.sh` | Il setup: chiede la lingua, rileva distribuzione e ruolo, poi le sezioni, il riepilogo, gli accessi guidati e `after.sh`. |
+| `sections/01-base.sh` | Aggiornamenti, strumenti di base, GitHub CLI dal repository di GitHub, kernel HWE a richiesta. |
+| `sections/02-desktop.sh` | (pc) XFCE con pannello e tema in stile Ubuntu, `~/.xsessionrc` per le sessioni X11 dopo GNOME. |
+| `sections/03-browser.sh` | (pc) Google Chrome; Firefox dal repository di Mozilla o snap. |
+| `sections/04-terminal.sh` | tmux (vedi [tmux.md](tmux.md)). |
+| `sections/05-protections.sh` | Memoria esaurita (zram, earlyoom, sysctl), difese per gli agent, cartelle private, driver NVIDIA. |
+| `sections/06-remote-access.sh` | ssh solo a chiave, client Twingate, protezioni, niente sospensione, connector, Tailscale, Remmina e PC remoti (pc). |
+| `sections/07-agents.sh` | Claude Code, Codex, agy, Copilot CLI, impostazioni di Claude Code, strumenti personali. |
+| `sections/08-programs.sh` | Sviluppo, Azure e Kubernetes, ufficio e media, Discord, client per le API. |
+| `sections/09-remote-desktop.sh` | (server) desktop leggero su VNC, spento finché non serve, e la skill per gli agent. |
+| `login.sh` | Accessi guidati (GitHub, git, ssh, agent, Twingate, Tailscale, bridge, ...); `--list` solo lo stato. |
+| `verify.sh` | Controllo in sola lettura, sezione per sezione (✅ ⚠️ ❌); `./verify.sh remote-access` solo quella. |
+| `update.sh` | Aggiorna sistema, agent, strumenti e configurazione. |
+| `lib/common.sh` | Funzioni comuni (lingua, domande, apt, repository, Flathub, nvm). |
+| `tools/` | Script che le sezioni usano e che si possono lanciare da soli (quasi tutti hanno `--check`). |
+| `desktop/xfce/` | Pannello XFCE: `install.sh`, `launchers.txt`, il blocco di `~/.xsessionrc`. |
+| `skills/remote-desktop/` | Skill per Claude Code e Codex: quando accendere il desktop remoto e di spegnerlo dopo. |
 
-Ogni sezione si può lanciare anche da sola: `./sezioni/05-protezioni.sh` (stesse opzioni di `setup.sh`),
-oppure `./setup.sh --sezione protezioni`.
+Ogni sezione si può lanciare anche da sola: `./sections/05-protections.sh` (stesse opzioni di `setup.sh`),
+oppure `./setup.sh --section protections`.
 
 ## 3. Preparare un PC nuovo
 
@@ -104,40 +116,54 @@ gh repo clone andrea-barbato/agents-linux-setup ~/coding/andrea-barbato/agents-l
 cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
 ```
 
-`setup.sh` chiede il ruolo (`pc` se il PC parte con la grafica), poi una sezione alla volta. Le sezioni
-lunghe (apt, Docker, Node) lavorano da sole: la password di sudo resta valida finché lo script lavora.
+`setup.sh` chiede la lingua (English / Italiano), il ruolo (`pc` se il PC parte con la grafica), poi una
+sezione alla volta. Le sezioni lunghe (apt, Docker, Node) lavorano da sole: la password di sudo resta
+valida finché lo script lavora.
 
 ### D. Accessi
 
 Alla fine `setup.sh` propone gli accessi guidati (`./login.sh`, rilanciabile quando vuoi). Per ognuno
 controlla se è già fatto; se no spiega a cosa serve e lancia il comando ufficiale. Token e password li
-scrivi tu nelle finestre o nelle domande dei programmi, mai sulla riga di comando.
+scrivi tu nelle finestre o nelle domande dei programmi, mai sulla riga di comando. Uno solo:
+`./login.sh twingate`, `./login.sh tailscale`, ...
 
 Dopo gli accessi, se gli strumenti personali erano rimasti indietro (servono gh con l'accesso), il setup
-li installa subito; altrimenti: `./setup.sh --sezione agenti`.
+li installa subito; altrimenti: `./setup.sh --section agents`.
 
 ### E. Accesso remoto con Twingate
 
 1. **Chiedi all'admin di Twingate** una risorsa per il PC: indirizzo `172.17.0.1` (se il connector è sullo
    stesso PC) e un alias, per esempio `mio-pc.internal`; porta TCP 22; accesso solo al tuo utente. Se il
    connector deve stare su questo PC, anche un connector nuovo (tipo Docker) nella Remote Network giusta.
-2. **Connector**: nella sezione `accesso-remoto` rispondi sì al connector. Poi `./login.sh twingate`
-   (o `twingate-connector crea`): chiede rete e token, nascosti mentre li incolli, e li passa a Docker con
+2. **Connector**: nella sezione `remote-access` rispondi sì al connector. Poi `./login.sh twingate`
+   (o `twingate-connector create`): chiede rete e token, nascosti mentre li incolli, e li passa a Docker con
    un file temporaneo leggibile solo da te. I token restano solo dentro il container.
-3. **Chiave ssh**: dal dispositivo da cui ti colleghi, `ssh-copy-id utente@mio-pc.internal`; poi
-   `./setup.sh --sezione accesso-remoto` toglie l'accesso con la password.
+3. **Chiave ssh**: dal dispositivo da cui ti colleghi, `ssh-copy-id utente@mio-pc.internal` (da un pc con
+   `remote-pcs` lo propone la sua icona quando aggiungi il PC); poi
+   `./setup.sh --section remote-access` toglie l'accesso con la password.
 4. **Impronte della chiave del PC**, da confrontare al primo collegamento:
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
 
-### F. Verifica
+### F. In alternativa: Tailscale
+
+1. Nella sezione `remote-access` rispondi sì a Tailscale, **su tutti e due i PC**: lo installa dal
+   repository ufficiale di Tailscale, con la chiave controllata dall'impronta.
+2. `./login.sh tailscale`: lancia `sudo tailscale up --operator=$USER` e l'accesso si fa nel browser.
+3. I PC si trovano per nome: `ssh utente@nome-del-pc`. Niente porte aperte sul router, niente IP pubblico.
+4. Per un PC che resta a casa, nella console di amministrazione di Tailscale disattiva la scadenza della
+   chiave (key expiry): se no, dopo qualche mese esce dalla rete finché non rifai l'accesso.
+
+Chiave ssh e impronte come ai punti 3 e 4 del passo E.
+
+### G. Verifica
 
 ```bash
-./verifica.sh            # tutto ✅; i ⚠️ dicono cosa manca e come rimediare
+./verify.sh            # tutto ✅; i ⚠️ dicono cosa manca e come rimediare
 ```
 
 ## 4. Server senza sudo
 
-Con un utente che non è amministratore (o con `--senza-sudo`) il setup fa solo la parte nella home:
+Con un utente che non è amministratore (o con `--no-sudo`) il setup fa solo la parte nella home:
 tmux, Node con nvm, agent, gh e kubectl in `~/.local/bin`, difese di memoria per Claude Code, desktop
 remoto (se Xvnc c'è già). Alla fine stampa, tutti insieme, i **comandi per l'admin** (`sudo apt install
 ...`, repository con la loro chiave, `loginctl enable-linger`, ...). Quando l'admin li ha eseguiti,
@@ -145,14 +171,19 @@ rilancia `./setup.sh`: le scelte sono già salvate e fa solo quello che mancava.
 
 ## 5. Uso quotidiano
 
-- **Aggiornare tutto**: `./aggiorna.sh` (sistema, agent, strumenti personali, plugin di tmux e
+- **Aggiornare tutto**: `./update.sh` (sistema, agent, strumenti personali, plugin di tmux e
   configurazione). Non ricrea il connector Twingate: se c'è un'immagine nuova dice di lanciare
-  `twingate-connector aggiorna` (l'accesso remoto cade per una decina di secondi; il lavoro arriva in fondo
+  `twingate-connector update` (l'accesso remoto cade per una decina di secondi; il lavoro arriva in fondo
   anche se lo lanci via ssh attraverso lo stesso connector).
 - **tmux**: [tmux.md](tmux.md).
-- **Desktop remoto** (server): `desktop-remoto on`, collegati come dice lui (tunnel ssh + Remmina),
-  `desktop-remoto off` quando hai finito. Si spegne comunque da solo dopo 8 ore.
-- **Stato degli accessi**: `./login.sh --elenco`.
+- **PC remoti** (pc): l'icona "PC remoti" nel menu delle applicazioni aggiunge un PC; poi un clic
+  sull'icona del PC apre il terminale già collegato. Porte inoltrate: `Ctrl+Alt+P` nella finestra.
+  Tutto in [remote-pcs.md](remote-pcs.md).
+- **Desktop remoto** (server): `remote-desktop on` (o `remote-desktop on --hours 4`), collegati come dice
+  lui (tunnel ssh + Remmina), `remote-desktop off` quando hai finito. Si spegne comunque da solo dopo 8 ore
+  (o dopo quelle di `--hours`).
+- **Stato degli accessi**: `./login.sh --list`.
+- **Lingua**: `./setup.sh --lang en` o `--lang it` (vale anche per gli altri script e gli strumenti).
 
 ## 6. Risoluzione problemi
 
@@ -167,24 +198,33 @@ rilancia `./setup.sh`: le scelte sono già salvate e fa solo quello che mancava.
 
 ### Dopo un cambio di rete non mi collego più
 La risorsa deve puntare a `172.17.0.1` con un alias, non all'IP della Wi-Fi. Controlla
-`ip -4 addr show docker0`: deve esserci `172.17.0.1/16` (lo fissa `strumenti/protezioni-remoto.sh
+`ip -4 addr show docker0`: deve esserci `172.17.0.1/16` (lo fissa `tools/remote-protections.sh
 --docker-bip`, dal riavvio successivo di Docker).
 
+### In Tailscale il PC non si vede
+`tailscale status` su tutti e due i PC: devono esserci e risultare online. Se un PC è uscito dalla rete
+dopo qualche mese, la sua chiave è scaduta: `./login.sh tailscale` su quel PC, poi disattiva la scadenza
+nella console di Tailscale.
+
+### L'icona di un PC remoto non si collega
+La finestra dice come ci si arriva e cosa controllare (`twingate status`, `tailscale status`,
+`nmcli connection show --active`). Per i dettagli: `ssh -v <pc>`. Vedi [remote-pcs.md](remote-pcs.md).
+
 ### Il PC si è sospeso e non risponde
-- Coperchio chiuso: `strumenti/protezioni-remoto.sh --check` deve dire "nessuna sospensione".
-- Sospensione per inattività: `./setup.sh --sezione accesso-remoto` e sì a "Mai sospendere con
+- Coperchio chiuso: `tools/remote-protections.sh --check` deve dire che il PC non si sospende.
+- Sospensione per inattività: `./setup.sh --section remote-access` e sì a "Mai sospendere con
   l'alimentatore".
 - Dopo un blackout: impostazione del BIOS "Restore on AC Power Loss".
 - Crash del kernel: si riavvia da solo dopo 20 secondi; il log è in `/var/lib/systemd/pstore`.
 
 ### Il PC rallenta, le app si chiudono da sole
 Memoria esaurita: earlyoom chiude un processo prima che il PC si blocchi (notifica sul desktop).
-Stato: `strumenti/memoria-sistema.sh --check`. Cause tipiche: suite di test intere in parallelo, più
-server di sviluppo accesi. Claude Code ha un tetto per sessione: `strumenti/memoria-agenti.sh --check`.
+Stato: `tools/system-memory.sh --check`. Cause tipiche: suite di test intere in parallelo, più
+server di sviluppo accesi. Claude Code ha un tetto per sessione: `tools/agent-memory.sh --check`.
 
 ### `gh` dice "token invalid" o il browser ha perso le password
 Il portachiavi del desktop è bloccato (succede con l'accesso automatico). Da qualsiasi terminale, anche
-ssh: `sblocca-portachiavi`.
+ssh: `unlock-keyring`.
 
 ### Da un pannello tmux il browser non si apre (`gh auth login`, `az login`)
 Il pannello è nato all'accensione, prima dell'accesso grafico. I pannelli riprendono schermo e agent ssh
@@ -209,20 +249,23 @@ non aggiunge un repository che trova già configurato.
 ### Comandi di stato
 
 ```bash
-./verifica.sh                                  # tutto
-./login.sh --elenco                            # accessi
-strumenti/memoria-sistema.sh --check           # zram, earlyoom, processi chiusi
-strumenti/memoria-agenti.sh --check            # tetto di Claude Code e hook
-strumenti/protezioni-remoto.sh --check         # accesso remoto (senza sudo)
-twingate-connector status                      # connector
-desktop-remoto stato                           # desktop remoto
+./verify.sh                              # tutto
+./verify.sh remote-access                # solo quella sezione (logins: solo gli accessi)
+./login.sh --list                        # accessi
+tools/system-memory.sh --check           # zram, earlyoom, processi chiusi
+tools/agent-memory.sh --check            # tetto di Claude Code e hook
+tools/remote-protections.sh --check      # accesso remoto (senza sudo)
+twingate-connector status                # connector
+tailscale status                         # Tailscale: i PC della rete
+remote-pcs list                          # PC remoti e porte inoltrate
+remote-desktop status                    # desktop remoto
 ```
 
 ### File di sistema scritti dal setup
 
 | File | Da |
 |---|---|
-| `/etc/apt/keyrings/*.gpg`, `/etc/apt/sources.list.d/*.list` | repository aggiunti (GitHub CLI, Chrome, Mozilla, Docker, Microsoft, Kubernetes, PostgreSQL, pgAdmin, Twingate) |
+| `/etc/apt/keyrings/*.gpg`, `/etc/apt/sources.list.d/*.list` | repository aggiunti (GitHub CLI, Chrome, Mozilla, Docker, Microsoft, Kubernetes, PostgreSQL, pgAdmin, Twingate, Tailscale) |
 | `/etc/apt/preferences.d/mozilla` | Firefox dal repository di Mozilla |
 | `/etc/systemd/zram-generator.conf`, `/etc/default/earlyoom`, `/etc/sysctl.d/90-memory-pressure.conf`, `/usr/local/bin/earlyoom-notify` | memoria esaurita |
 | `/etc/ssh/sshd_config.d/05-agents-linux-setup.conf` | ssh solo a chiave |

@@ -1,25 +1,59 @@
 #!/bin/bash
-# installa.sh — pannello di XFCE "stile Ubuntu":
-#   in basso le app fisse (lanciatori.txt + ~/.config/agents-linux-setup/lanciatori.txt) e la griglia delle
-#   applicazioni (lo spazio e' riservato: le finestre si fermano sopra);
+# install.sh — pannello di XFCE "stile Ubuntu":
+#   in basso le app fisse (launchers.txt + ~/.config/agents-linux-setup/launchers.txt, e il vecchio
+#   lanciatori.txt se c'e') e la griglia delle applicazioni (lo spazio e' riservato: le finestre si
+#   fermano sopra);
 #   in alto le finestre aperte con il titolo, spazi di lavoro, notifiche, volume, batteria, orologio.
 # Tema: GTK Yaru-bark-dark (o Yaru-dark), icone Adwaita, carattere Cantarell 11, finestre Yaru-dark,
 # quando sono installati (pacchetti yaru-theme-gtk, adwaita-icon-theme, fonts-cantarell).
 # Prima salva una copia di quello che sostituisce in ~/.config/xfce4/backup-pannello-<data>.
 #
-# Uso:  ./installa.sh                        da un terminale della sessione XFCE: applica subito
-#       ./installa.sh --al-prossimo-accesso  lo applica da solo al prossimo accesso a XFCE (una volta)
+# Uso:  ./install.sh                  da un terminale della sessione XFCE: applica subito
+#       ./install.sh --at-next-login  lo applica da solo al prossimo accesso a XFCE (una volta)
 # I lanciatori sono copie dei file .desktop delle app di questo PC: un'app che manca non ha l'icona.
+
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+# (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
 set -euo pipefail
 
 QUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 XFCE_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4"
 PANEL_XML="$XFCE_CONF/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/agents-linux-setup-pannello-xfce.desktop"
-EXTRA="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/lanciatori.txt"
+EXTRA="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/launchers.txt"
+# il nome che il file aveva prima: si legge anche quello, se c'e'
+EXTRA_VECCHIO="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/lanciatori.txt"
 DIRS_APP=("$HOME/.local/share/applications" "$HOME/.local/share/flatpak/exports/share/applications"
     /var/lib/flatpak/exports/share/applications /var/lib/snapd/desktop/applications
     /usr/local/share/applications /usr/share/applications)
+
+uso() {
+    if [ "$LINGUA" = it ]; then
+        cat <<EOF
+Uso: $0 [--at-next-login]
+Pannello di XFCE "stile Ubuntu": in basso le app fisse (desktop/xfce/launchers.txt piu'
+~/.config/agents-linux-setup/launchers.txt) e la griglia delle applicazioni; in alto le finestre
+aperte, spazi di lavoro, notifiche, volume, batteria, orologio. Tema scuro (Yaru, Adwaita, Cantarell)
+quando e' installato. Prima salva una copia di quello che sostituisce in
+~/.config/xfce4/backup-pannello-<data>.
+  (niente)          da un terminale della sessione XFCE: applica subito
+  --at-next-login   lo applica da solo al prossimo accesso a XFCE (una volta)
+EOF
+    else
+        cat <<EOF
+Usage: $0 [--at-next-login]
+Ubuntu-style XFCE panel: the pinned apps at the bottom (desktop/xfce/launchers.txt plus
+~/.config/agents-linux-setup/launchers.txt) and the application grid; at the top the open windows,
+workspaces, notifications, volume, battery, clock. Dark theme (Yaru, Adwaita, Cantarell) when it is
+installed. It first saves a copy of what it replaces in ~/.config/xfce4/backup-pannello-<date>.
+  (nothing)         from a terminal of the XFCE session: applies it now
+  --at-next-login   applies it by itself at the next login to XFCE (once)
+EOF
+    fi
+}
 
 trova_desktop() {  # $1 nome o percorso: stampa il file trovato
     local d p="$1"
@@ -81,10 +115,10 @@ scrivi_pannello() {
     </property>
 "
         n=$((n + 1))
-    done < <(cat "$QUI/lanciatori.txt" "$EXTRA" 2>/dev/null)
+    done < <(cat "$QUI/launchers.txt" "$EXTRA" "$EXTRA_VECCHIO" 2>/dev/null)
     cat > "$PANEL_XML" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Scritto da agents-linux-setup/desktop/xfce/installa.sh: rilancialo per aggiornarlo. -->
+<!-- Scritto da agents-linux-setup/desktop/xfce/install.sh: rilancialo per aggiornarlo. -->
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
@@ -167,18 +201,18 @@ ${ids}        <value type="int" value="1"/>
 ${plugins}  </property>
 </channel>
 EOF
-    echo "Lanciatori: $((n - 30))."
-    [ -z "$manca" ] || echo "App non trovate su questo PC (nessuna icona):$manca"
+    echo "$(t Launchers Lanciatori): $((n - 30))."
+    [ -z "$manca" ] || echo "$(t "Apps not found on this PC (no icon)" "App non trovate su questo PC (nessuna icona)"):$manca"
 }
 
 applica() {
     local b
-    command -v xfce4-panel >/dev/null 2>&1 || { echo "❌ XFCE non e' installato."; exit 1; }
+    command -v xfce4-panel >/dev/null 2>&1 || { echo "❌ $(t "XFCE is not installed." "XFCE non e' installato.")"; exit 1; }
     b="$XFCE_CONF/backup-pannello-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$b"
     cp -a "$XFCE_CONF/panel" "$b/" 2>/dev/null || true
     cp -a "$PANEL_XML" "$b/" 2>/dev/null || true
-    echo "Copia della configurazione di prima: $b"
+    echo "$(t "Copy of the previous configuration" "Copia della configurazione di prima"): $b"
     # il pannello va fermato insieme a xfconfd, altrimenti al riavvio rimette la sua copia in memoria
     xfce4-panel --quit 2>/dev/null || true
     pkill -u "$(id -u)" -x xfconfd 2>/dev/null || true
@@ -187,35 +221,38 @@ applica() {
     (setsid xfce4-panel >/dev/null 2>&1 &)
     sleep 2
     tema
-    echo "✅ Pannello e tema di XFCE applicati."
+    echo "✅ $(t "XFCE panel and theme applied." "Pannello e tema di XFCE applicati.")"
 }
 
 case "${1:-}" in
     "")
         if [ -z "${DISPLAY:-}" ] || [[ ":${XDG_CURRENT_DESKTOP:-}:" != *:XFCE:* ]]; then
-            echo "Lancialo da un terminale della sessione XFCE (oppure: $0 --al-prossimo-accesso)."; exit 1
+            t "Run it from a terminal of the XFCE session (or: $0 --at-next-login)." "Lancialo da un terminale della sessione XFCE (oppure: $0 --at-next-login)."
+            echo; exit 1
         fi
         applica
         ;;
-    --al-prossimo-accesso)
+    --at-next-login)
         mkdir -p "$(dirname "$AUTOSTART")"
         cat > "$AUTOSTART" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Pannello XFCE stile Ubuntu (una volta)
-Comment=agents-linux-setup: applica pannello e tema al primo accesso a XFCE, poi si toglie
-Exec=$QUI/installa.sh --dall-autostart
+Name=Ubuntu-style XFCE panel (once)
+Name[it]=Pannello XFCE stile Ubuntu (una volta)
+Comment=agents-linux-setup: applies panel and theme at the first login to XFCE, then removes itself
+Comment[it]=agents-linux-setup: applica pannello e tema al primo accesso a XFCE, poi si toglie
+Exec=$QUI/install.sh --from-autostart
 OnlyShowIn=XFCE;
 X-GNOME-Autostart-enabled=true
 EOF
-        echo "✅ Pannello e tema verranno applicati al prossimo accesso a XFCE."
+        echo "✅ $(t "Panel and theme will be applied at the next login to XFCE." "Pannello e tema verranno applicati al prossimo accesso a XFCE.")"
         ;;
-    --dall-autostart)
+    --from-autostart)
         # all'accesso il pannello parte insieme a questo: gli lascio qualche secondo
         sleep 5
         mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
         applica > "${XDG_CACHE_HOME:-$HOME/.cache}/agents-linux-setup-pannello.log" 2>&1 && rm -f "$AUTOSTART"
         ;;
-    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" ;;
-    *) echo "Uso: $0 [--al-prossimo-accesso]"; exit 2 ;;
+    -h|--help) uso ;;
+    *) uso >&2; exit 2 ;;
 esac

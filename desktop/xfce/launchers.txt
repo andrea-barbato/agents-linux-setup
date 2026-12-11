@@ -1,8 +1,9 @@
-# Lanciatori del pannello in basso di XFCE, da sinistra a destra (desktop/xfce/installa.sh).
+# Lanciatori del pannello in basso di XFCE, da sinistra a destra (desktop/xfce/install.sh).
 # Una riga per icona: i nomi dei file .desktop possibili, separati da spazi; vince il primo che c'e'
 # su questo PC. Una riga senza nessuna app installata viene saltata.
-# Il livello privato aggiunge le sue righe in ~/.config/agents-linux-setup/lanciatori.txt (stesso formato,
+# Il livello privato aggiunge le sue righe in ~/.config/agents-linux-setup/launchers.txt (stesso formato,
 # vanno in coda; ammessi anche percorsi completi, per esempio ~/.local/share/applications/x.desktop).
+# Si legge anche il vecchio ~/.config/agents-linux-setup/lanciatori.txt, se c'e'.
 code.desktop com.visualstudio.code.desktop com.microsoft.VSCode.desktop
 firefox.desktop firefox_firefox.desktop org.mozilla.firefox.desktop
 xfce4-terminal.desktop org.xfce.terminal.desktop org.gnome.Terminal.desktop
