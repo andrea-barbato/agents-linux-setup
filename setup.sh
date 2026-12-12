@@ -3,7 +3,8 @@
 # programmi, protezioni, tmux, accesso remoto (Twingate o Tailscale, icone dei PC remoti) e agent da
 # terminale.
 #
-# Prima domanda: la lingua (English / Italiano), poi il ruolo. Due ruoli: pc (portatile o fisso con il
+# Prima domanda: la lingua (English / Italiano); poi "Prima di iniziare" (distribuzioni supportate,
+# cifratura del disco, cavo, BIOS), poi il ruolo. Due ruoli: pc (portatile o fisso con il
 # desktop XFCE) e server (senza schermo, raggiunto da remoto; anche SENZA sudo: allora fa solo la parte
 # nella home e stampa i comandi per l'admin).
 # Ogni sezione prima chiede se farla; le risposte restano in ~/.config/agents-linux-setup/scelte, cosi' un
@@ -180,9 +181,71 @@ if [ "$MOSTRA_ELENCO" = 1 ]; then
     exit 0
 fi
 
+# ---------- prima di iniziare ----------
+# il disco con / e' cifrato (LUKS, anche sotto LVM)? 0 si', 1 no, 2 non si sa (per esempio ZFS)
+disco_cifrato() {
+    local src
+    src="$(findmnt -nvo SOURCE / 2>/dev/null)" || return 2
+    [[ "$src" == /dev/* ]] || return 2
+    lsblk -nrso TYPE "$src" 2>/dev/null | grep -qx crypt && return 0
+    return 1
+}
+# una scheda di rete via cavo (non Wi-Fi, non virtuale) con il cavo attaccato?
+rete_via_cavo() {
+    local i
+    for i in /sys/class/net/*; do
+        [ -e "$i/device" ] || continue
+        [ -d "$i/wireless" ] && continue
+        [ "$(cat "$i/carrier" 2>/dev/null)" = 1 ] && return 0
+    done
+    return 1
+}
+# Distribuzioni supportate e controlli per un PC da raggiungere da remoto. Alla prima volta (o con --ask)
+# aspetta Invio: e' il momento di fermarsi se, per esempio, il disco e' cifrato.
+prima_di_iniziare() {
+    local r
+    titolo "Before you start" "Prima di iniziare"
+    echo "🐧 $(t "Supported: Ubuntu 22.04, 24.04 and 26.04, or a derivative (Xubuntu, Kubuntu, Linux Mint 21/22," \
+                 "Supportate: Ubuntu 22.04, 24.04 e 26.04, o una derivata (Xubuntu, Kubuntu, Linux Mint 21/22,")"
+    echo "   $(t "Pop!_OS, ...). Debian and LMDE not yet." "Pop!_OS, ...). Debian e LMDE non ancora.")"
+    rileva_distro
+    ok "This PC: $DISTRO_NOME (Ubuntu base $BASE_VERSIONE, $ARCH)" "Questo PC: $DISTRO_NOME (base Ubuntu $BASE_VERSIONE, $ARCH)"
+    echo
+    echo "🏠 $(t "For a PC to reach remotely (the one that stays at home, or a laptop you also use as a server):" \
+                 "Per un PC da raggiungere da remoto (quello che resta a casa, o un portatile usato anche da server):")"
+    r=0; disco_cifrato || r=$?
+    case "$r" in
+        0) avviso "Disk encryption: ON. At every boot (also after an automatic reboot) the PC waits for the" \
+                  "Cifratura del disco: SI'. A ogni accensione (anche dopo un riavvio automatico) il PC aspetta la"
+           echo "   $(t "password, and remotely nobody can type it: for a PC to reach remotely, reinstall without it." \
+                       "password, e da remoto nessuno puo' scriverla: per un PC da raggiungere da remoto, reinstalla senza.")" ;;
+        1) ok "Disk encryption: off (after a reboot it comes back by itself)." \
+              "Cifratura del disco: no (dopo un riavvio torna raggiungibile da solo)." ;;
+        *) info "Disk encryption: cannot tell (/ is not on a normal disk). If it asks a password at boot, remotely nobody can type it." \
+                "Cifratura del disco: non riesco a capirlo (/ non e' su un disco normale). Se all'avvio chiede una password, da remoto nessuno puo' scriverla." ;;
+    esac
+    if rete_via_cavo; then
+        ok "Network: cable connected." "Rete: cavo collegato."
+    else
+        info "Network: no cable. For a desktop PC reached remotely the cable is better (Wi-Fi can drop)." \
+             "Rete: niente cavo. Per un fisso raggiunto da remoto meglio il cavo (il Wi-Fi puo' cadere)."
+    fi
+    info "BIOS/UEFI (check it yourself): \"Restore on AC Power Loss\" → \"Power On\", so after a blackout it turns on by itself." \
+         "BIOS/UEFI (controllalo tu): \"Restore on AC Power Loss\" → \"Power On\", cosi' dopo un blackout si riaccende da solo."
+    echo "   $(t "Laptop used only in front of you: you can skip these three." "Portatile usato solo davanti: queste tre puoi saltarle.")"
+    if [ -t 0 ] && [ "$PREDEFINITE" != 1 ] && { [ "$CHIEDI_DI_NUOVO" = 1 ] || ! grep -qs '^section\.' "$SCELTE"; }; then
+        echo
+        read -r -p "$(t "Enter to continue, Ctrl+C to stop " "Invio per continuare, Ctrl+C per fermarti ")" _ || true
+    fi
+}
+
 # ---------- via ----------
 scegli_lingua
 echo "🚀 agents-linux-setup ($QUI)"
+# all'inizio del giro completo, e alla prima volta anche con --section
+if [ ${#SOLO[@]} -eq 0 ] || ! grep -qs '^section\.' "$SCELTE"; then
+    prima_di_iniziare
+fi
 prepara
 echo "   $(t System Sistema): $DISTRO_NOME — $(t "Ubuntu base" "base Ubuntu") $BASE_VERSIONE ($BASE_CODENAME), $ARCH"
 echo "   $(t Role Ruolo): $RUOLO — sudo: $(si_no "$SUDO_OK") — $(t "installed desktops" "desktop installati"): $(desktop_installati)"

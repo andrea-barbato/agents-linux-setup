@@ -113,14 +113,15 @@ graphics and Wi-Fi". Debian and LMDE are not supported (the script stops and say
 ### C. First start
 
 ```bash
-sudo apt update && sudo apt install -y git gh
-gh auth login --web            # GitHub: code to confirm in the browser, even from another device
-gh repo clone andrea-barbato/agents-linux-setup ~/coding/andrea-barbato/agents-linux-setup
+sudo apt update && sudo apt install -y git
+git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
 cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
 ```
 
-`setup.sh` asks for the language (English / Italiano), the role (`pc` if the PC boots into a graphical
-session), then one section at a time. The long sections (apt, Docker, Node) work on their own: the sudo
+`setup.sh` asks for the language (English / Italiano), then shows "Before you start": the supported
+distributions and, for a PC to reach remotely, disk encryption and network cable (it checks them by
+itself) plus the BIOS reminder. The first time it waits for Enter, so you can stop there. Then the role
+(`pc` if the PC boots into a graphical session) and one section at a time. The long sections (apt, Docker, Node) work on their own: the sudo
 password stays valid as long as the script is working.
 
 ### D. Sign-ins

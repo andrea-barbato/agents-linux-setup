@@ -274,6 +274,9 @@ conferma() {
 # Pop!_OS, ...). Imposta DISTRO_ID, DISTRO_NOME, BASE_CODENAME, BASE_VERSIONE, BASE_LTS, ARCH.
 rileva_distro() {
     local d_id d_like d_ver d_ucn d_vcn d_nome
+    # una volta sola (setup.sh la chiama gia' in "Prima di iniziare")
+    [ -n "${DISTRO_RILEVATA:-}" ] && return 0
+    DISTRO_RILEVATA=1
     [ -r "$OS_RELEASE" ] || muori "Cannot find $OS_RELEASE: unknown distribution." "Non trovo $OS_RELEASE: distribuzione sconosciuta."
     # letto in una subshell, cosi' le sue variabili non finiscono qui
     eval "$(

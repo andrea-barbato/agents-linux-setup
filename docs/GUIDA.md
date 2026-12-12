@@ -110,14 +110,15 @@ parti per grafica e Wi-Fi". Debian e LMDE non sono supportate (lo script si ferm
 ### C. Primo avvio
 
 ```bash
-sudo apt update && sudo apt install -y git gh
-gh auth login --web            # GitHub: codice da confermare nel browser, anche da un altro dispositivo
-gh repo clone andrea-barbato/agents-linux-setup ~/coding/andrea-barbato/agents-linux-setup
+sudo apt update && sudo apt install -y git
+git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
 cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
 ```
 
-`setup.sh` chiede la lingua (English / Italiano), il ruolo (`pc` se il PC parte con la grafica), poi una
-sezione alla volta. Le sezioni lunghe (apt, Docker, Node) lavorano da sole: la password di sudo resta
+`setup.sh` chiede la lingua (English / Italiano), poi mostra "Prima di iniziare": le distribuzioni
+supportate e, per un PC da raggiungere da remoto, cifratura del disco e cavo di rete (li controlla da
+solo) più il promemoria del BIOS. La prima volta aspetta Invio, così puoi fermarti. Poi il ruolo (`pc`
+se il PC parte con la grafica) e una sezione alla volta. Le sezioni lunghe (apt, Docker, Node) lavorano da sole: la password di sudo resta
 valida finché lo script lavora.
 
 ### D. Accessi

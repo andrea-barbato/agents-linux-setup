@@ -14,9 +14,8 @@ stanno in un livello privato, a parte (vedi [sotto](#livello-privato)).
 ## Avvio rapido
 
 ```bash
-sudo apt update && sudo apt install -y git gh
-gh auth login --web
-gh repo clone andrea-barbato/agents-linux-setup ~/coding/andrea-barbato/agents-linux-setup
+sudo apt update && sudo apt install -y git
+git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
 cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
 ```
 
