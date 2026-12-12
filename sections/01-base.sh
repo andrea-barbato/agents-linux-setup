@@ -1,6 +1,8 @@
 #!/bin/bash
-# 01-base.sh — aggiornamenti di sistema, strumenti di base, GitHub CLI dal repository ufficiale e,
-# sulle LTS, il kernel HWE (piu' recente, per l'hardware nuovo) se lo vuoi.
+# 01-base.sh — aggiornamenti di sistema, strumenti di base, snap tolto del tutto (se lo vuoi), GitHub CLI
+# dal repository ufficiale e, sulle LTS, il kernel HWE (piu' recente, per l'hardware nuovo) se lo vuoi.
+# Snap: le app con un repository apt ufficiale vengono da apt, le altre da Flathub. Prima di toglierlo
+# Firefox passa al deb di Mozilla (con il suo profilo); un blocco in apt impedisce che torni.
 # Senza sudo: gh dalla release ufficiale in ~/.local/bin (checksum verificato), il resto all'admin.
 # Da sola: ./sections/01-base.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
 
@@ -71,6 +73,78 @@ kernel_hwe() {
     fi
 }
 
+NOSNAP=/etc/apt/preferences.d/nosnap.pref
+# gli snap che Ubuntu, Xubuntu e Ubuntu Server mettono da soli: toglierli non perde niente di tuo
+SNAP_DI_SERIE='^(bare|core[0-9]*|snapd|snapd-desktop-integration|snap-store|firmware-updater|desktop-security-center|prompting-client|gtk-common-themes|gnome-[0-9]+-[0-9]+|mesa-[0-9]+|kf[0-9]+-core[0-9]+|firefox)$'
+# pacchetti apt che se ne vanno con snapd senza fare danni (quelli di transizione verso gli snap)
+APT_CON_SNAPD='snapd|firefox|thunderbird|chromium-browser|gnome-software-plugin-snap|lxd-installer|snapd-xdg-open'
+
+togli_snap() {
+    local s altri=() def=S rimossi inattesi i
+    if ! ha snap && ! installato snapd; then
+        if [ -f "$NOSNAP" ]; then ok "No snap (blocked in apt)" "Niente snap (bloccato in apt)"; else ok "No snap" "Niente snap"; fi
+        return 0
+    fi
+    if [ "$SUDO_OK" != 1 ]; then
+        info "snap is installed: only the admin can remove it." "snap e' installato: puo' toglierlo solo l'admin."
+        return 0
+    fi
+    for s in $(snap list 2>/dev/null | awk 'NR > 1 {print $1}'); do
+        [[ "$s" =~ $SNAP_DI_SERIE ]] || altri+=("$s")
+    done
+    info "snap: Ubuntu's own app format. Without it apps come from apt or Flathub, start faster and update.sh updates them; Firefox moves to the Mozilla .deb, with its profile." \
+         "snap: il formato di app di Ubuntu. Senza, le app vengono da apt o Flathub, partono prima e le aggiorna update.sh; Firefox passa al .deb di Mozilla, con il suo profilo."
+    if [ ${#altri[@]} -gt 0 ]; then
+        avviso "These snaps would go too: ${altri[*]} (reinstall them from apt or Flathub; their data stays in ~/snap)." \
+               "Andrebbero via anche questi snap: ${altri[*]} (reinstallali da apt o Flathub; i loro dati restano in ~/snap)."
+        def=N
+    fi
+    chiedi_sn base.snap "Remove snap completely?" "Togliere snap del tutto?" "$def" || return 0
+    # prima di toccare qualcosa: cosa toglierebbe apt insieme a snapd?
+    rimossi=snapd
+    if installato snapd; then
+        rimossi="$(LC_ALL=C apt-get -s purge snapd 2>/dev/null | awk '/^Purg /{print $2}' | paste -sd' ' || true)"
+        inattesi="$(tr ' ' '\n' <<< "$rimossi" | grep -vxE "$APT_CON_SNAPD" | paste -sd' ' || true)"
+        if [ -n "$inattesi" ]; then
+            avviso "With snapd apt would also remove: $inattesi" "Con snapd apt toglierebbe anche: $inattesi"
+            conferma "Remove them too?" "Toglierli lo stesso?" N || { info "snap stays." "snap resta."; return 0; }
+        fi
+    fi
+
+    # Firefox: il deb di Mozilla prende il posto dello snap e il profilo viene copiato
+    if firefox_snap; then firefox_mozilla; fi
+    if [ -d "$HOME/snap/thunderbird/common/.thunderbird" ] && [ ! -d "$HOME/.thunderbird" ]; then
+        cp -a "$HOME/snap/thunderbird/common/.thunderbird" "$HOME/"
+        ok "Thunderbird profile copied to ~/.thunderbird" "Profilo di Thunderbird copiato in ~/.thunderbird"
+    fi
+
+    passo "Removing the snaps" "Tolgo gli snap"
+    # prima le app, poi quelli da cui dipendono (gnome-*, core*, bare): a ogni giro se ne toglie qualcuno
+    for i in 1 2 3 4 5; do
+        mapfile -t altri < <(snap list 2>/dev/null | awk 'NR > 1 && $1 != "snapd" {print $1}')
+        [ ${#altri[@]} -eq 0 ] && break
+        [ "$i" = 5 ] && { info "Still there, apt removes them with snapd: ${altri[*]}" "Ancora presenti, li toglie apt con snapd: ${altri[*]}"; break; }
+        for s in "${altri[@]}"; do sudo snap remove --purge "$s" >/dev/null 2>&1 || true; done
+    done
+
+    if installato snapd; then
+        sudo systemctl stop snapd.socket snapd.service >/dev/null 2>&1 || true
+        passo "apt purge snapd ($rimossi)"
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y -q snapd
+    fi
+    sudo rm -rf /snap /var/snap /var/lib/snapd /var/cache/snapd
+
+    # come Linux Mint: apt non lo reinstalla piu', neanche come dipendenza
+    printf 'Package: snapd\nPin: release a=*\nPin-Priority: -10\n' > "$STATO_DIR/nosnap"
+    cmp -s "$STATO_DIR/nosnap" "$NOSNAP" || sudo install -m 0644 "$STATO_DIR/nosnap" "$NOSNAP"
+    ok "snap removed and blocked in apt ($NOSNAP)" "snap tolto e bloccato in apt ($NOSNAP)"
+    if [ -d "$HOME/snap" ]; then
+        info "~/snap stays (old data of the snaps): delete it when you no longer need it: rm -rf ~/snap" \
+             "~/snap resta (vecchi dati degli snap): cancellala quando non ti serve piu': rm -rf ~/snap"
+    fi
+    annota "✅ base: snap removed and blocked in apt" "✅ base: snap tolto e bloccato in apt"
+}
+
 sezione_base() {
     local v
     assicura_local_bin_nel_path
@@ -85,6 +159,7 @@ sezione_base() {
     local pacchetti=("${PACCHETTI_BASE[@]}")
     [ "$RUOLO" = pc ] && pacchetti+=(xclip)
     installa_pacchetti "${pacchetti[@]}"
+    togli_snap
     gh_ufficiale
     kernel_hwe
     v="$(gh --version 2>/dev/null | head -1 | awk '{print $3}')" || true

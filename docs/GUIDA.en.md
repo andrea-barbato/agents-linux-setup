@@ -72,9 +72,9 @@ tmux, with the forwarded ports picked from a menu. Guide: [remote-pcs.en.md](rem
 | Path | What it does |
 |---|---|
 | `setup.sh` | The setup: asks for the language, detects distribution and role, then the sections, the summary, the guided sign-ins and `after.sh`. |
-| `sections/01-base.sh` | Updates, basic tools, GitHub CLI from GitHub's repository, HWE kernel on request. |
+| `sections/01-base.sh` | Updates, basic tools, snap removed if you want and blocked in apt (Firefox first moves to the Mozilla .deb), GitHub CLI from GitHub's repository, HWE kernel on request. |
 | `sections/02-desktop.sh` | (pc) XFCE with an Ubuntu-style panel and theme, `~/.xsessionrc` for X11 sessions after GNOME. |
-| `sections/03-browser.sh` | (pc) Google Chrome; Firefox from Mozilla's repository or snap. |
+| `sections/03-browser.sh` | (pc) Google Chrome; Firefox from Mozilla's repository, or snap if you kept it. |
 | `sections/04-terminal.sh` | tmux (see [tmux.en.md](tmux.en.md)). |
 | `sections/05-protections.sh` | Running out of memory (zram, earlyoom, sysctl), safeguards for the agents, private folders, NVIDIA driver. |
 | `sections/06-remote-access.sh` | Key-only ssh, Twingate client, safeguards, no suspend, connector, Tailscale, Remmina and remote PCs (pc). |

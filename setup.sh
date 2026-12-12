@@ -32,7 +32,7 @@ done
 
 # nome|ruoli|domanda predefinita sul pc|sul server|description|descrizione
 SEZIONI=(
-    "base|pc server|S|S|updates, basic tools, GitHub CLI, HWE kernel|aggiornamenti, strumenti di base, GitHub CLI, kernel HWE"
+    "base|pc server|S|S|updates, basic tools, no snap, GitHub CLI, HWE kernel|aggiornamenti, strumenti di base, niente snap, GitHub CLI, kernel HWE"
     "desktop|pc|S|-|XFCE in the Ubuntu style: panel, theme, ~/.xsessionrc|XFCE in stile Ubuntu: pannello, tema, ~/.xsessionrc"
     "browser|pc|S|-|Google Chrome and Firefox|Google Chrome e Firefox"
     "terminal|pc server|S|S|tmux: mouse, clipboard, session at boot, restore|tmux: mouse, appunti, sessione all'accensione, ripristino"

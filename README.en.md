@@ -46,9 +46,9 @@ directory and prints, all together, the commands to send to whoever administers 
 
 | Section | Roles | What it does |
 |---|---|---|
-| `base` | pc, server | updates (stays on the same release), git, curl, jq, build-essential, tmux, btop, ..., GitHub CLI from GitHub's repository, HWE kernel on request |
+| `base` | pc, server | updates (stays on the same release), git, curl, jq, build-essential, tmux, btop, ..., snap removed if you want (Firefox moves to the Mozilla .deb with its profile) and blocked in apt, GitHub CLI from GitHub's repository, HWE kernel on request |
 | `desktop` | pc | XFCE alongside the existing desktop (on Xubuntu and Mint XFCE only what's missing), Ubuntu-style panel and theme with a copy of the previous one, `~/.xsessionrc` for X11 sessions after GNOME |
-| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository or snap, your choice |
+| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository, or snap if you kept it |
 | `terminal` | pc, server | tmux: mouse, copy to the clipboard, chat name above each pane, save and restore, session at boot ([guide](docs/tmux.en.md)) |
 | `protections` | pc, server | zram + earlyoom + sysctl; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
 | `remote-access` | pc, server | key-only ssh, Twingate client, safeguards (never killed for lack of memory, reboot after a kernel crash), no suspend on AC power on request, Twingate connector in Docker on request, Tailscale on request; on the pc, icons for remote PCs ([guide](docs/remote-pcs.en.md)) |

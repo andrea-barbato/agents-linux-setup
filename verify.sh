@@ -122,6 +122,17 @@ v_base() {
         v_warn "gh does not come from the GitHub repository (the Ubuntu one is old)" \
                "gh non arriva dal repository di GitHub (quello di Ubuntu e' vecchio)"
     fi
+    if ha snap || installato snapd; then
+        case "$(scelta base.snap)" in
+            no) v_info "snap kept (your choice)" "snap tenuto (scelta tua)" ;;
+            *)  v_warn "snap still installed (./setup.sh --section base removes it)" \
+                       "snap ancora installato (lo toglie ./setup.sh --section base)" ;;
+        esac
+    elif [ -f /etc/apt/preferences.d/nosnap.pref ]; then
+        v_ok "no snap, blocked in apt" "niente snap, bloccato in apt"
+    else
+        v_ok "no snap" "niente snap"
+    fi
     if [ "$BASE_LTS" = 1 ] && esiste_pacchetto "linux-generic-hwe-$BASE_VERSIONE"; then
         if installato "linux-generic-hwe-$BASE_VERSIONE"; then
             v_ok "HWE kernel installed" "kernel HWE installato"

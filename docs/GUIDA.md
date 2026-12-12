@@ -70,9 +70,9 @@ con le porte inoltrate scelte da un menu. Guida: [remote-pcs.md](remote-pcs.md).
 | Percorso | Cosa fa |
 |---|---|
 | `setup.sh` | Il setup: chiede la lingua, rileva distribuzione e ruolo, poi le sezioni, il riepilogo, gli accessi guidati e `after.sh`. |
-| `sections/01-base.sh` | Aggiornamenti, strumenti di base, GitHub CLI dal repository di GitHub, kernel HWE a richiesta. |
+| `sections/01-base.sh` | Aggiornamenti, strumenti di base, snap tolto se vuoi e bloccato in apt (prima Firefox passa al .deb di Mozilla), GitHub CLI dal repository di GitHub, kernel HWE a richiesta. |
 | `sections/02-desktop.sh` | (pc) XFCE con pannello e tema in stile Ubuntu, `~/.xsessionrc` per le sessioni X11 dopo GNOME. |
-| `sections/03-browser.sh` | (pc) Google Chrome; Firefox dal repository di Mozilla o snap. |
+| `sections/03-browser.sh` | (pc) Google Chrome; Firefox dal repository di Mozilla, o snap se lo hai tenuto. |
 | `sections/04-terminal.sh` | tmux (vedi [tmux.md](tmux.md)). |
 | `sections/05-protections.sh` | Memoria esaurita (zram, earlyoom, sysctl), difese per gli agent, cartelle private, driver NVIDIA. |
 | `sections/06-remote-access.sh` | ssh solo a chiave, client Twingate, protezioni, niente sospensione, connector, Tailscale, Remmina e PC remoti (pc). |

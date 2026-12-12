@@ -46,9 +46,9 @@ comandi da mandare a chi amministra il PC.
 
 | Sezione | Ruoli | Cosa fa |
 |---|---|---|
-| `base` | pc, server | aggiornamenti (resta sulla stessa versione), git, curl, jq, build-essential, tmux, btop, ..., GitHub CLI dal repository di GitHub, kernel HWE a richiesta |
+| `base` | pc, server | aggiornamenti (resta sulla stessa versione), git, curl, jq, build-essential, tmux, btop, ..., snap tolto se vuoi (Firefox passa al .deb di Mozilla con il suo profilo) e bloccato in apt, GitHub CLI dal repository di GitHub, kernel HWE a richiesta |
 | `desktop` | pc | XFCE accanto al desktop che c'è (su Xubuntu e Mint XFCE solo quello che manca), pannello e tema in stile Ubuntu con copia di quello di prima, `~/.xsessionrc` per le sessioni X11 dopo GNOME |
-| `browser` | pc | Google Chrome (repository di Google); Firefox `.deb` dal repository di Mozilla o snap, a scelta |
+| `browser` | pc | Google Chrome (repository di Google); Firefox `.deb` dal repository di Mozilla, o snap se lo hai tenuto |
 | `terminal` | pc, server | tmux: mouse, copia negli appunti, nome della chat sopra ogni pannello, salvataggio e ripristino, sessione all'accensione ([guida](docs/tmux.md)) |
 | `protections` | pc, server | zram + earlyoom + sysctl; tetto di memoria per sessione di Claude Code e hook che ferma i test pesanti; cartelle private a richiesta; driver NVIDIA se serve |
 | `remote-access` | pc, server | ssh solo a chiave, client Twingate, protezioni (mai uccisi per memoria, riavvio dopo un crash del kernel), niente sospensione con l'alimentatore a richiesta, connector Twingate in Docker a richiesta, Tailscale a richiesta; sul pc le icone per i PC remoti ([guida](docs/remote-pcs.md)) |
