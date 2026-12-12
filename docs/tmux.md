@@ -1,6 +1,8 @@
 # tmux: guida rapida
 
-La configurazione la scrive `strumenti/tmux.sh` (sezione `terminale` di `setup.sh`), rilanciabile quando
+Italiano · [English](tmux.en.md)
+
+La configurazione la scrive `tools/tmux.sh` (sezione `terminal` di `setup.sh`), rilanciabile quando
 vuoi: installa tmux e i plugin, scrive `~/.tmux.conf` (la copia di prima resta accanto) e, se li scegli,
 gli avvii automatici. Il nome della sessione di serie è `ufficio` (si cambia con `TMUX_SESSION=nome`).
 
@@ -62,6 +64,9 @@ Tutte le scorciatoie iniziano con **`Ctrl+b`**, da rilasciare prima del tasto de
   Terminal, iTerm2, WezTerm, kitty sì; GNOME Terminal no). Altrimenti usa la selezione del programma,
   di solito `Shift` + trascinamento. Sul telefono o sul tablet (per esempio Termius) usa la selezione
   dell'app.
+- **Dalle icone dei PC remoti** (`remote-pcs`, finestre di kitty): la selezione arriva negli
+  appunti del PC davanti a te; `Ctrl+V` con un'immagine negli appunti la manda sul PC remoto (vedi
+  [remote-pcs.md](remote-pcs.md)).
 
 ### Rileggere più indietro
 

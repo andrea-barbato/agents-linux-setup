@@ -1,5 +1,5 @@
 #!/bin/bash
-# memoria-sistema.sh — rete di sicurezza contro i blocchi da memoria esaurita (sudo).
+# system-memory.sh — rete di sicurezza contro i blocchi da memoria esaurita (sudo).
 #
 # PROBLEMA: con 16 GB di RAM basta una suite di test con 10 worker da 1-1,5 GB (lanciata da un agent o a
 #   mano): swap su disco piena, minuti di PC bloccato, poi il kernel uccide browser, VS Code e infine un
@@ -7,7 +7,7 @@
 #
 # LIVELLI (questo e' l'ultimo, vale per qualunque processo):
 #   1. nei progetti: worker dei test calcolati sulla memoria disponibile, test solo dei file cambiati
-#   2. memoria-agenti.sh: tetto di memoria per sessione di Claude Code + hook che ferma i comandi
+#   2. agent-memory.sh: tetto di memoria per sessione di Claude Code + hook che ferma i comandi
 #      pesanti con meno di 512 MB liberi (senza sudo)
 #   3. QUESTO SCRIPT: zram + earlyoom + sysctl
 #
@@ -22,15 +22,21 @@
 #                  pipewire, docker, postgres, sshd. Notifica sul desktop a ogni processo ucciso.
 #   3. sysctl    — parametri della memoria virtuale adatti alla zram (swappiness, page-cluster, ...).
 #
-# USO:  ./memoria-sistema.sh          applica (idempotente; chiede la password di sudo)
-#       ./memoria-sistema.sh --check  solo diagnosi, non modifica niente
-#       EARLYOOM_POLICY=agents-first ./memoria-sistema.sh
+# USO:  ./system-memory.sh          applica (idempotente; chiede la password di sudo)
+#       ./system-memory.sh --check  solo diagnosi, non modifica niente
+#       EARLYOOM_POLICY=agents-first ./system-memory.sh
 # Va lanciato in un terminale vero (sudo deve poter chiedere la password).
 #
 # ROLLBACK:
 #   sudo apt purge earlyoom systemd-zram-generator
 #   sudo rm /etc/systemd/zram-generator.conf /etc/sysctl.d/90-memory-pressure.conf /usr/local/bin/earlyoom-notify
 #   sudo sysctl --system && reboot
+
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+# (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
 set -euo pipefail
 
 CHECK_ONLY=0
@@ -47,7 +53,7 @@ EARLYOOM_AVOID='^(claude|codex.*|agy|copilot|gnome-text-edit|gedit|mousepad|gnom
 case "$EARLYOOM_POLICY" in
     desktop-first) EARLYOOM_PREFER='^(chrome|msedge|brave|firefox-bin|Isolated Web Co|Web Content|pgadmin4|code)$' ;;
     agents-first)  EARLYOOM_PREFER='^(node|code|pgadmin4|chrome)$' ;;
-    *) echo "❌ EARLYOOM_POLICY sconosciuta: $EARLYOOM_POLICY (desktop-first o agents-first)"; exit 1 ;;
+    *) echo "❌ $(t "Unknown EARLYOOM_POLICY: $EARLYOOM_POLICY (desktop-first or agents-first)" "EARLYOOM_POLICY sconosciuta: $EARLYOOM_POLICY (desktop-first o agents-first)")"; exit 1 ;;
 esac
 # -m = RAM disponibile in %, -s = swap libera in % (devono valere ENTRAMBE); prima cifra SIGTERM,
 # seconda SIGKILL. -N: script dopo ogni kill (notifica). -r 0: niente report periodici nel journal.
@@ -55,22 +61,27 @@ NOTIFY_SCRIPT="/usr/local/bin/earlyoom-notify"
 EARLYOOM_ARGS_WANTED="-m 8,4 -s 50,25 -r 0 -N $NOTIFY_SCRIPT --prefer '$EARLYOOM_PREFER' --avoid '$EARLYOOM_AVOID'"
 
 # earlyoom gira come root senza bus di sessione: manda la notifica a ogni sessione utente attiva.
-# Il testo e' lo script da scrivere: le variabili si espandono quando gira lui.
+# Il testo e' lo script da scrivere: le variabili si espandono quando gira lui. La notifica e' nella
+# lingua scelta adesso (cambiando lingua lo script si riscrive).
+NOTIFY_TITLE="$(t "earlyoom: out of memory" "earlyoom: memoria esaurita")"
+# shellcheck disable=SC2016
+NOTIFY_BODY="$(t 'Closed ${EARLYOOM_NAME:-?} (pid ${EARLYOOM_PID:-?}) to keep the system from freezing.' \
+                 'Chiuso ${EARLYOOM_NAME:-?} (pid ${EARLYOOM_PID:-?}) per evitare il blocco del sistema.')"
 # shellcheck disable=SC2016
 NOTIFY_SCRIPT_WANTED='#!/bin/bash
-# Scritto da agents-linux-setup/strumenti/memoria-sistema.sh — chiamato da earlyoom (-N) dopo ogni kill.
+# Scritto da agents-linux-setup/tools/system-memory.sh — chiamato da earlyoom (-N) dopo ogni kill.
 # Variabili date da earlyoom: EARLYOOM_PID EARLYOOM_NAME EARLYOOM_UID EARLYOOM_CMDLINE
 for bus in /run/user/*/bus; do
     uid=$(basename "$(dirname "$bus")")
     user=$(id -nu "$uid" 2>/dev/null) || continue
     sudo -u "$user" DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
-        notify-send -u critical -i dialog-warning "earlyoom: memoria esaurita" \
-        "Chiuso ${EARLYOOM_NAME:-?} (pid ${EARLYOOM_PID:-?}) per evitare il blocco del sistema." \
+        notify-send -u critical -i dialog-warning "'"$NOTIFY_TITLE"'" \
+        "'"$NOTIFY_BODY"'" \
         >/dev/null 2>&1 || true
 done
 '
 
-ZRAM_CONF_WANTED="# Scritto da agents-linux-setup/strumenti/memoria-sistema.sh
+ZRAM_CONF_WANTED="# Scritto da agents-linux-setup/tools/system-memory.sh
 [zram0]
 zram-size = min(ram / 2, 8192)
 compression-algorithm = zstd
@@ -85,7 +96,7 @@ zram_active() {
 
 sysctl_wanted() {
     if zram_active; then
-        printf '%s' "# Scritto da agents-linux-setup/strumenti/memoria-sistema.sh — zram ATTIVA
+        printf '%s' "# Scritto da agents-linux-setup/tools/system-memory.sh — zram ATTIVA
 # La swap compressa in RAM costa poco: si puo' scambiare piu' volentieri.
 vm.swappiness = 100
 # zram non beneficia del readahead della swap su disco.
@@ -96,7 +107,7 @@ vm.watermark_boost_factor = 0
 vm.watermark_scale_factor = 125
 "
     else
-        printf '%s' "# Scritto da agents-linux-setup/strumenti/memoria-sistema.sh — zram NON attiva: swappiness prudente
+        printf '%s' "# Scritto da agents-linux-setup/tools/system-memory.sh — zram NON attiva: swappiness prudente
 # Con la sola swap su disco alzare la swappiness peggiora i blocchi: si resta al predefinito.
 vm.swappiness = 60
 vm.page-cluster = 3
@@ -119,7 +130,7 @@ ensure_universe() {
     if LC_ALL=C apt-cache policy earlyoom 2>/dev/null | grep 'Candidate: [^(]' >/dev/null; then
         return
     fi
-    echo "📦 Abilito il repository universe..."
+    echo "📦 $(t "Enabling the universe repository..." "Abilito il repository universe...")"
     command -v add-apt-repository >/dev/null 2>&1 || sudo apt-get install -y -q software-properties-common
     sudo add-apt-repository -y universe
     sudo apt-get update -q
@@ -127,10 +138,10 @@ ensure_universe() {
 
 ensure_notify_script() {
     if file_matches "$NOTIFY_SCRIPT" "$NOTIFY_SCRIPT_WANTED"; then
-        echo "✅ script di notifica gia' presente ($NOTIFY_SCRIPT)"
+        echo "✅ $(t "notification script already there" "script di notifica gia' presente") ($NOTIFY_SCRIPT)"
         return
     fi
-    echo "⚙️  Scrivo $NOTIFY_SCRIPT..."
+    echo "⚙️  $(t Writing Scrivo) $NOTIFY_SCRIPT..."
     printf '%s' "$NOTIFY_SCRIPT_WANTED" | sudo tee "$NOTIFY_SCRIPT" >/dev/null
     sudo chmod 755 "$NOTIFY_SCRIPT"
 }
@@ -138,18 +149,18 @@ ensure_notify_script() {
 ensure_earlyoom() {
     local current_args=""
     if ! is_installed earlyoom; then
-        echo "🧱 Installo earlyoom..."
+        echo "🧱 $(t Installing Installo) earlyoom..."
         sudo apt-get install -y -q earlyoom
     else
-        echo "✅ earlyoom gia' installato"
+        echo "✅ earlyoom $(t "already installed" "gia' installato")"
     fi
     if [ -f "$EARLYOOM_DEFAULT" ]; then
         current_args=$(grep -E '^EARLYOOM_ARGS=' "$EARLYOOM_DEFAULT" | tail -1 | sed -E 's/^EARLYOOM_ARGS=//; s/^"(.*)"$/\1/')
     fi
     if [ "$current_args" = "$EARLYOOM_ARGS_WANTED" ]; then
-        echo "✅ earlyoom gia' configurato ($EARLYOOM_POLICY)"
+        echo "✅ earlyoom $(t "already configured" "gia' configurato") ($EARLYOOM_POLICY)"
     else
-        echo "⚙️  Configuro earlyoom ($EARLYOOM_POLICY) in $EARLYOOM_DEFAULT..."
+        echo "⚙️  $(t "Configuring earlyoom ($EARLYOOM_POLICY) in" "Configuro earlyoom ($EARLYOOM_POLICY) in") $EARLYOOM_DEFAULT..."
         if [ -f "$EARLYOOM_DEFAULT" ] && grep -q '^EARLYOOM_ARGS=' "$EARLYOOM_DEFAULT"; then
             sudo sed -i -E "s|^EARLYOOM_ARGS=.*|EARLYOOM_ARGS=\"${EARLYOOM_ARGS_WANTED//|/\\|}\"|" "$EARLYOOM_DEFAULT"
         else
@@ -162,23 +173,23 @@ ensure_earlyoom() {
 
 ensure_zram() {
     if ! is_installed systemd-zram-generator; then
-        echo "🧱 Installo systemd-zram-generator..."
+        echo "🧱 $(t Installing Installo) systemd-zram-generator..."
         sudo apt-get install -y -q systemd-zram-generator
     else
-        echo "✅ systemd-zram-generator gia' installato"
+        echo "✅ systemd-zram-generator $(t "already installed" "gia' installato")"
     fi
     if file_matches "$ZRAM_CONF" "$ZRAM_CONF_WANTED"; then
-        echo "✅ zram gia' configurata ($ZRAM_CONF)"
+        echo "✅ zram $(t "already configured" "gia' configurata") ($ZRAM_CONF)"
     else
-        echo "⚙️  Scrivo $ZRAM_CONF..."
+        echo "⚙️  $(t Writing Scrivo) $ZRAM_CONF..."
         printf '%s' "$ZRAM_CONF_WANTED" | sudo tee "$ZRAM_CONF" >/dev/null
         sudo systemctl daemon-reload
     fi
     if zram_active; then
-        echo "✅ zram0 attiva"
+        echo "✅ zram0 $(t active attiva)"
         return
     fi
-    echo "🚀 Attivo zram0..."
+    echo "🚀 $(t "Turning on zram0..." "Attivo zram0...")"
     sudo systemctl start systemd-zram-setup@zram0.service || true
     # la registrazione come swap arriva subito dopo lo start: senza questa attesa i sysctl leggerebbero
     # lo stato vecchio e scriverebbero il profilo prudente su un PC che la zram ce l'ha
@@ -187,13 +198,13 @@ ensure_zram() {
         sleep 0.5
     done
     if zram_active; then
-        echo "✅ zram0 attiva ($(swapon --show=NAME,SIZE,PRIO --noheadings | awk '$1=="/dev/zram0"{print $2" prio "$3}'))"
+        echo "✅ zram0 $(t active attiva) ($(swapon --show=NAME,SIZE,PRIO --noheadings | awk '$1=="/dev/zram0"{print $2" prio "$3}'))"
         # earlyoom ha letto la swap totale all'avvio: con la zram nuova la rilegge
         if systemctl is-active --quiet earlyoom; then
             sudo systemctl restart earlyoom
         fi
     else
-        echo "⚠️ zram0 non attiva dopo 10 s: sara' attiva al prossimo riavvio."
+        echo "⚠️ $(t "zram0 not active after 10 s: it will be active after the next reboot." "zram0 non attiva dopo 10 s: sara' attiva al prossimo riavvio.")"
         NEEDS_REBOOT=1
     fi
 }
@@ -202,13 +213,13 @@ ensure_sysctl() {
     local wanted
     wanted=$(sysctl_wanted)
     if ! zram_active; then
-        echo "   ⚠️ zram NON attiva: scrivo swappiness 60, non 100. Rilancia lo script dopo il riavvio."
+        echo "   ⚠️ $(t "zram NOT active: writing swappiness 60, not 100. Run the script again after the reboot." "zram NON attiva: scrivo swappiness 60, non 100. Rilancia lo script dopo il riavvio.")"
     fi
     if file_matches "$SYSCTL_CONF" "$wanted"; then
-        echo "✅ sysctl gia' configurati ($SYSCTL_CONF)"
+        echo "✅ sysctl $(t "already configured" "gia' configurati") ($SYSCTL_CONF)"
         return
     fi
-    echo "⚙️  Scrivo $SYSCTL_CONF..."
+    echo "⚙️  $(t Writing Scrivo) $SYSCTL_CONF..."
     printf '%s' "$wanted" | sudo tee "$SYSCTL_CONF" >/dev/null
     sudo sysctl -q -p "$SYSCTL_CONF"
 }
@@ -216,53 +227,53 @@ ensure_sysctl() {
 print_summary() {
     local kills eo_kills
     echo "------------------------------------------------"
-    echo "📋 RIEPILOGO MEMORIA"
+    echo "📋 $(t "MEMORY SUMMARY" "RIEPILOGO MEMORIA")"
     echo "------------------------------------------------"
     free -h
     echo
-    echo "Swap attive (zram deve avere PRIO piu' alta della swap su disco):"
+    t "Active swap (zram must have a higher PRIO than the swap on disk):" "Swap attive (zram deve avere PRIO piu' alta della swap su disco):"; echo
     swapon --show || true
     echo
     if is_installed earlyoom; then
-        echo "earlyoom: $(systemctl is-active earlyoom 2>/dev/null || echo inattivo)"
-        grep -E '^EARLYOOM_ARGS=' "$EARLYOOM_DEFAULT" 2>/dev/null || echo "  (argomenti predefiniti)"
+        echo "earlyoom: $(systemctl is-active earlyoom 2>/dev/null || t inactive inattivo)"
+        grep -E '^EARLYOOM_ARGS=' "$EARLYOOM_DEFAULT" 2>/dev/null || echo "  ($(t "default arguments" "argomenti predefiniti"))"
     else
-        echo "earlyoom: NON installato"
+        echo "earlyoom: $(t "NOT installed" "NON installato")"
     fi
-    echo "zram attiva: $(zram_active && echo si || echo NO)"
+    echo "$(t "zram active" "zram attiva"): $(zram_active && t yes si || echo NO)"
     echo "sysctl:"
     sysctl vm.swappiness vm.page-cluster vm.watermark_boost_factor vm.watermark_scale_factor 2>/dev/null | sed 's/^/  /'
     if zram_active && [ -f "$SYSCTL_CONF" ] && ! file_matches "$SYSCTL_CONF" "$(sysctl_wanted)"; then
-        echo "  ⚠️ scritti quando la zram non era ancora attiva: rilancia lo script"
+        echo "  ⚠️ $(t "written when zram was not active yet: run the script again" "scritti quando la zram non era ancora attiva: rilancia lo script")"
     fi
     echo
-    echo "Pressione sulla memoria (PSI, % di tempo in stallo; avg300 > 5 = sofferenza):"
+    t "Memory pressure (PSI, % of time stalled; avg300 > 5 = struggling):" "Pressione sulla memoria (PSI, % di tempo in stallo; avg300 > 5 = sofferenza):"; echo
     sed 's/^/  /' /proc/pressure/memory 2>/dev/null || true
     echo
-    echo "Processi uccisi dal kernel per memoria esaurita da questo avvio:"
+    t "Processes killed by the kernel for lack of memory since this boot:" "Processi uccisi dal kernel per memoria esaurita da questo avvio:"; echo
     kills=$(journalctl -k -b --no-pager 2>/dev/null | grep 'Out of memory: Killed process' || true)
     if [ -n "$kills" ]; then
         echo "$kills" | sed -E 's/.*Killed process ([0-9]+) \(([^)]+)\).*anon-rss:([0-9]+)kB.*/  pid \1 \2 (\3 kB)/'
     else
-        echo "  nessuno"
+        echo "  $(t none nessuno)"
     fi
-    echo "Processi chiusi da earlyoom da questo avvio:"
+    t "Processes closed by earlyoom since this boot:" "Processi chiusi da earlyoom da questo avvio:"; echo
     # solo quelli veri: all'avvio earlyoom stampa la sua configurazione ("sending SIGTERM when ...")
     eo_kills=$(journalctl -b -u earlyoom --no-pager 2>/dev/null | grep -E 'sending SIG(TERM|KILL) to process [0-9]+' || true)
     if [ -n "$eo_kills" ]; then
         echo "$eo_kills" | sed -E 's/.*(sending SIG[A-Z]+ to process [0-9]+[^,]*).*/  \1/'
     else
-        echo "  nessuno"
+        echo "  $(t none nessuno)"
     fi
 }
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    echo "🔍 Solo controllo: nessuna modifica."
+    echo "🔍 $(t "Check only: no changes." "Solo controllo: nessuna modifica.")"
     print_summary
     exit 0
 fi
 
-echo "🛠️ Protezione dalla memoria esaurita (zram, earlyoom, sysctl)..."
+echo "🛠️ $(t "Protection against running out of memory (zram, earlyoom, sysctl)..." "Protezione dalla memoria esaurita (zram, earlyoom, sysctl)...")"
 sudo -v
 ensure_universe
 ensure_notify_script
@@ -271,7 +282,7 @@ ensure_zram
 ensure_sysctl
 print_summary
 if [ "$NEEDS_REBOOT" -eq 1 ]; then
-    echo "⚠️ Riavvio consigliato per attivare la zram."
+    echo "⚠️ $(t "Reboot recommended to turn on zram." "Riavvio consigliato per attivare la zram.")"
 else
-    echo "✅ Fatto, nessun riavvio richiesto."
+    echo "✅ $(t "Done, no reboot needed." "Fatto, nessun riavvio richiesto.")"
 fi

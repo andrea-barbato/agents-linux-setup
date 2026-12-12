@@ -15,6 +15,12 @@
 #       ./agy-sandbox.sh --check    solo stato
 # ROLLBACK: sudo rm /etc/sysctl.d/60-agy-userns.conf && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
 #           e "agentMode": "accept-edits" nel settings.json di agy.
+
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+# (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
 set -euo pipefail
 
 SYSCTL_FILE=/etc/sysctl.d/60-agy-userns.conf
@@ -25,9 +31,9 @@ sandbox_ok() { bwrap --ro-bind / / --unshare-user --unshare-pid --proc /proc tru
 mode() { jq -r '.agentMode // "accept-edits"' "$SETTINGS" 2>/dev/null || echo "?"; }
 
 if [ "${1:-}" = "--check" ]; then
-    echo "kernel.apparmor_restrict_unprivileged_userns = $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo '?')$(restricted && echo '  ← agy non usa la sandbox' || echo '  (va bene per agy)')"
-    [ -f "$SYSCTL_FILE" ] && echo "✅ $SYSCTL_FILE presente" || echo "ℹ️ $SYSCTL_FILE assente"
-    sandbox_ok && echo "✅ bwrap crea la sandbox" || echo "❌ bwrap non crea la sandbox"
+    echo "kernel.apparmor_restrict_unprivileged_userns = $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo '?')$(if restricted; then t '  ← agy does not use the sandbox' '  ← agy non usa la sandbox'; else t '  (fine for agy)' '  (va bene per agy)'; fi)"
+    [ -f "$SYSCTL_FILE" ] && echo "✅ $SYSCTL_FILE $(t present presente)" || echo "ℹ️ $SYSCTL_FILE $(t missing assente)"
+    sandbox_ok && echo "✅ $(t "bwrap creates the sandbox" "bwrap crea la sandbox")" || echo "❌ $(t "bwrap does not create the sandbox" "bwrap non crea la sandbox")"
     echo "agy: agentMode = $(mode)"
     exit 0
 fi
@@ -35,18 +41,18 @@ fi
 command -v bwrap >/dev/null || sudo apt-get install -y -q bubblewrap
 command -v jq >/dev/null || sudo apt-get install -y -q jq
 
-printf '%s\n' "# Scritto da agents-linux-setup/strumenti/agy-sandbox.sh: agy (Antigravity) in modalita' auto usa una" \
+printf '%s\n' "# Scritto da agents-linux-setup/tools/agy-sandbox.sh: agy (Antigravity) in modalita' auto usa una" \
     "# sandbox a namespace utente e la considera disponibile solo con questo valore a 0." \
     "kernel.apparmor_restrict_unprivileged_userns = 0" | sudo tee "$SYSCTL_FILE" >/dev/null
 sudo sysctl -q -p "$SYSCTL_FILE"
-restricted && { echo "❌ Il valore e' ancora 1"; exit 1; }
-echo "✅ kernel.apparmor_restrict_unprivileged_userns = 0 (permanente: $SYSCTL_FILE)"
-sandbox_ok && echo "✅ bwrap crea la sandbox" || echo "⚠️ bwrap non crea la sandbox"
+restricted && { echo "❌ $(t "The value is still 1" "Il valore e' ancora 1")"; exit 1; }
+echo "✅ kernel.apparmor_restrict_unprivileged_userns = 0 ($(t permanent permanente): $SYSCTL_FILE)"
+sandbox_ok && echo "✅ $(t "bwrap creates the sandbox" "bwrap crea la sandbox")" || echo "⚠️ $(t "bwrap does not create the sandbox" "bwrap non crea la sandbox")"
 
 if [ -f "$SETTINGS" ] && [ "$(mode)" != "auto" ]; then
     cp "$SETTINGS" "$SETTINGS.bak-$(date +%Y%m%d-%H%M%S)"
     tmp="$(mktemp)"
     jq '.agentMode = "auto"' "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
-    echo "✅ agy: agentMode = auto (copia di prima: $SETTINGS.bak-*)"
+    echo "✅ agy: agentMode = auto ($(t "previous copy" "copia di prima"): $SETTINGS.bak-*)"
 fi
-echo "   Chiudi le sessioni di agy aperte e riaprile: partono in auto. Per una sola sessione: agy --mode auto"
+echo "   $(t "Close the open agy sessions and open them again: they start in auto. For one session only: agy --mode auto" "Chiudi le sessioni di agy aperte e riaprile: partono in auto. Per una sola sessione: agy --mode auto")"

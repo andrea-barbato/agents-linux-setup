@@ -26,19 +26,50 @@
 #   1. cancellare dal ~/.bashrc il blocco "tmux autostart"
 #   2. systemctl --user disable tmux-ufficio.service  (e, se non serve ad altro: loginctl disable-linger)
 #   3. rm ~/.config/autostart/tmux-ufficio-terminal.desktop
+
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+# (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
 set -euo pipefail
 USER="${USER:-$(id -un)}"
+
+uso() {
+    if [ "$LINGUA" = it ]; then
+        cat <<EOF
+Uso: $0 [--autostart|--no-autostart]
+Installa e configura tmux (guida: docs/tmux.md): mouse, copia negli appunti, nome di chat e cartella
+sopra ogni pannello, salvataggio ogni 15 minuti e ripristino automatico.
+  (niente)        chiede per ognuno degli avvii automatici
+  --autostart     installa tutti gli avvii automatici senza chiedere
+  --no-autostart  nessun avvio automatico nuovo (aggiorna quelli che ci sono), non chiede
+Nome della sessione: TMUX_SESSION (predefinito "ufficio").
+EOF
+    else
+        cat <<EOF
+Usage: $0 [--autostart|--no-autostart]
+Installs and configures tmux (guide: docs/tmux.md): mouse, copy to the clipboard, chat and folder name
+above each pane, save every 15 minutes and automatic restore.
+  (nothing)       asks about each automatic start
+  --autostart     installs all the automatic starts without asking
+  --no-autostart  no new automatic start (updates the existing ones), does not ask
+Session name: TMUX_SESSION (default "ufficio").
+EOF
+    fi
+}
 
 TMUX_SESSION="${TMUX_SESSION:-ufficio}"
 AUTOSTART="ask"
 case "${1:-}" in
     --autostart) AUTOSTART="yes" ;;
     --no-autostart) AUTOSTART="no" ;;
+    -h|--help) uso; exit 0 ;;
     "") ;;
-    *) echo "Uso: $0 [--autostart|--no-autostart]"; exit 2 ;;
+    *) uso >&2; exit 2 ;;
 esac
 
-echo "🪟 tmux: installazione e configurazione..."
+echo "🪟 tmux: $(t "installation and configuration..." "installazione e configurazione...")"
 # SUDO_OK=0 arriva da setup.sh in modalita' senza sudo
 has_sudo() { [ "${SUDO_OK:-}" != 0 ] && { sudo -n true 2>/dev/null || id -nG | grep -wE 'sudo|admin' >/dev/null; }; }
 missing=()
@@ -48,24 +79,24 @@ if [ ${#missing[@]} -gt 0 ]; then
         sudo apt-get update -q
         sudo apt-get install -y -q tmux git python3
     else
-        echo "❌ Mancano ${missing[*]} e qui non c'e' sudo: chiedi a chi amministra il PC di installarli."
+        echo "❌ $(t "Missing ${missing[*]} and there is no sudo here: ask whoever administers the PC to install them." "Mancano ${missing[*]} e qui non c'e' sudo: chiedi a chi amministra il PC di installarli.")"
         exit 1
     fi
 fi
-command -v xclip >/dev/null 2>&1 || echo "ℹ️ Senza xclip la copia col mouse va al terminale da cui sei collegato (OSC 52), non agli appunti di questo PC."
+command -v xclip >/dev/null 2>&1 || echo "ℹ️ $(t "Without xclip, copying with the mouse goes to the terminal you are connected from (OSC 52), not to the clipboard of this PC." "Senza xclip la copia col mouse va al terminale da cui sei collegato (OSC 52), non agli appunti di questo PC.")"
 
-echo "🔌 Plugin: tpm, tmux-resurrect (salva/ripristina), tmux-continuum (in automatico)..."
+echo "🔌 $(t "Plugins: tpm, tmux-resurrect (save/restore), tmux-continuum (automatic)..." "Plugin: tpm, tmux-resurrect (salva/ripristina), tmux-continuum (in automatico)...")"
 mkdir -p "$HOME/.tmux/plugins"
 for plugin in tpm tmux-resurrect tmux-continuum; do
     if [ -d "$HOME/.tmux/plugins/$plugin/.git" ]; then
-        echo "✅ $plugin gia' presente."
+        echo "✅ $plugin $(t "already there." "gia' presente.")"
     else
         git clone -q --depth 1 "https://github.com/tmux-plugins/$plugin" "$HOME/.tmux/plugins/$plugin"
-        echo "✅ $plugin installato."
+        echo "✅ $plugin $(t installed. installato.)"
     fi
 done
 
-echo "📋 Programma di copia negli appunti del PC (X11 e Wayland)..."
+echo "📋 $(t "Program that copies to the PC clipboard (X11 and Wayland)..." "Programma di copia negli appunti del PC (X11 e Wayland)...")"
 # tmux lo usa come copy-command. Deve funzionare anche nei pannelli nati senza DISPLAY/XAUTHORITY
 # (servizio all'avvio, ssh) e con Wayland, dove il permesso per lo schermo sta in un file con un nome
 # casuale diverso a ogni accesso.
@@ -73,7 +104,7 @@ COPY_HELPER="$HOME/.local/bin/tmux-copy-clipboard"
 mkdir -p "$(dirname "$COPY_HELPER")"
 cat > "$COPY_HELPER" <<'EOF'
 #!/bin/sh
-# Scritto da agents-linux-setup/strumenti/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 # Copia stdin negli appunti dello schermo del PC (Ctrl+Shift+V e clic centrale), con X11 o Wayland.
 export DISPLAY="${DISPLAY:-:0}"
 run="/run/user/$(id -u)"
@@ -112,12 +143,12 @@ sys.stdout.write("\n".join(lines))
 ' "$@" > "$tmp" 2>/dev/null || cat > "$tmp"
 if ! command -v xclip >/dev/null 2>&1; then
     # PC senza schermo (server): la copia va solo al terminale da cui sei collegato (OSC 52, sotto)
-    tmux display-message "📋 Copiato negli appunti del PC da cui sei collegato: incolla con Ctrl+V" 2>/dev/null
+    tmux display-message "@MSG_REMOTE@" 2>/dev/null
 elif xhost >/dev/null 2>&1; then
     xclip -in -selection clipboard -f < "$tmp" | xclip -in -selection primary
-    tmux display-message "📋 Copiato: incolla con Ctrl+Shift+V" 2>/dev/null
+    tmux display-message "@MSG_COPIED@" 2>/dev/null
 else
-    tmux display-message "⚠️ Copiato solo in tmux (Ctrl+b ]): lo schermo del PC non e' raggiungibile" 2>/dev/null
+    tmux display-message "@MSG_TMUX_ONLY@" 2>/dev/null
 fi
 # anche nel buffer di tmux (Ctrl+b ]) e negli appunti del terminale da cui sei collegato (OSC 52):
 # tmux gli ha gia' mandato la copia grezza, questa la sostituisce
@@ -125,13 +156,24 @@ tmux load-buffer -w "$tmp" 2>/dev/null
 rm -f "$tmp"
 exit 0
 EOF
+# i messaggi che si vedono in tmux, nella lingua scelta adesso
+msg_remote="$(t "📋 Copied to the clipboard of the PC you are connected from: paste with Ctrl+V" \
+                "📋 Copiato negli appunti del PC da cui sei collegato: incolla con Ctrl+V")"
+msg_copied="$(t "📋 Copied: paste with Ctrl+Shift+V" "📋 Copiato: incolla con Ctrl+Shift+V")"
+msg_tmux_only="$(t "⚠️ Copied only in tmux (Ctrl+b ]): the PC screen cannot be reached" \
+                   "⚠️ Copiato solo in tmux (Ctrl+b ]): lo schermo del PC non e' raggiungibile")"
+copy_script="$(cat "$COPY_HELPER")"
+copy_script="${copy_script//@MSG_REMOTE@/"$msg_remote"}"
+copy_script="${copy_script//@MSG_COPIED@/"$msg_copied"}"
+copy_script="${copy_script//@MSG_TMUX_ONLY@/"$msg_tmux_only"}"
+printf '%s\n' "$copy_script" > "$COPY_HELPER"
 chmod 755 "$COPY_HELPER"
 echo "✅ $COPY_HELPER"
 
-echo "📝 Configurazione ~/.tmux.conf..."
+echo "📝 $(t "Configuration" "Configurazione") ~/.tmux.conf..."
 TMP_CONF="$(mktemp)"
 cat <<'EOT' > "$TMP_CONF"
-# Scritto da agents-linux-setup/strumenti/tmux.sh: rilancialo per aggiornarlo (la copia di prima resta accanto).
+# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo (la copia di prima resta accanto).
 set -g mouse on
 # terminale a 256 colori: con il "screen" predefinito il ~/.bashrc di Ubuntu non colora il prompt
 set -g default-terminal "tmux-256color"
@@ -179,45 +221,46 @@ set -g @continuum-save-interval '15'
 run '~/.tmux/plugins/tpm/tpm'
 EOT
 if [ -f "$HOME/.tmux.conf" ] && cmp -s "$TMP_CONF" "$HOME/.tmux.conf"; then
-    echo "✅ ~/.tmux.conf gia' aggiornato."
+    echo "✅ ~/.tmux.conf $(t "already up to date." "gia' aggiornato.")"
     rm -f "$TMP_CONF"
 else
     if [ -f "$HOME/.tmux.conf" ]; then
         BACKUP="$HOME/.tmux.conf.bak-$(date +%Y%m%d-%H%M%S)"
         cp "$HOME/.tmux.conf" "$BACKUP"
-        echo "ℹ️ Configurazione precedente salvata in $BACKUP"
+        echo "ℹ️ $(t "Previous configuration saved in" "Configurazione precedente salvata in") $BACKUP"
     fi
     mv "$TMP_CONF" "$HOME/.tmux.conf"
-    echo "✅ ~/.tmux.conf scritto."
+    echo "✅ ~/.tmux.conf $(t written. scritto.)"
 fi
 # se tmux e' gia' in esecuzione la configurazione vale subito, senza chiudere le sessioni
 if tmux list-sessions >/dev/null 2>&1; then
-    tmux source-file "$HOME/.tmux.conf" && echo "✅ Configurazione ricaricata nelle sessioni aperte."
+    tmux source-file "$HOME/.tmux.conf" && echo "✅ $(t "Configuration reloaded in the open sessions." "Configurazione ricaricata nelle sessioni aperte.")"
 fi
 
-# $1 = domanda. Risponde da solo con --autostart/--no-autostart; senza terminale vale "no".
+# $1 = domanda (gia' nella lingua scelta). Risponde da solo con --autostart/--no-autostart; senza
+# terminale vale "no".
 ask_yes() {
     case "$AUTOSTART" in
         yes) return 0 ;;
         no) return 1 ;;
     esac
     if [ ! -t 0 ]; then
-        echo "ℹ️ Nessun terminale interattivo: salto la domanda (rilanciare con --autostart per installarlo)."
+        echo "ℹ️ $(t "No interactive terminal: skipping the question (run again with --autostart to install it)." "Nessun terminale interattivo: salto la domanda (rilanciare con --autostart per installarlo).")"
         return 1
     fi
     local answer
-    read -r -p "   $1 [S/n] " answer || answer=""
+    read -r -p "   $1 $(t "[Y/n]" "[S/n]") " answer || answer=""
     case "$answer" in
         [nN]*) return 1 ;;
         *) return 0 ;;
     esac
 }
 
-echo "🪟 Programma che apre la sessione nel terminale (una vista per ogni schermo)..."
+echo "🪟 $(t "Program that opens the session in the terminal (one view per screen)..." "Programma che apre la sessione nel terminale (una vista per ogni schermo)...")"
 OPEN_HELPER="$HOME/.local/bin/tmux-$TMUX_SESSION"
 cat > "$OPEN_HELPER" <<'EOF'
 #!/bin/sh
-# Scritto da agents-linux-setup/strumenti/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 # Apre la sessione tmux in questo terminale:
 #   - il primo terminale (nessuno agganciato alla sessione) si aggancia alla sessione stessa;
 #   - i terminali successivi (secondo schermo, tablet) ricevono una VISTA: una sessione dello stesso
@@ -260,11 +303,11 @@ sed -i "s/@SESSION@/$TMUX_SESSION/" "$OPEN_HELPER"
 chmod 755 "$OPEN_HELPER"
 echo "✅ $OPEN_HELPER"
 
-echo "⌨️ 1. Avvio automatico di tmux all'apertura del terminale..."
+echo "⌨️ 1. $(t "Automatic start of tmux when a terminal opens..." "Avvio automatico di tmux all'apertura del terminale...")"
 touch "$HOME/.bashrc"
 BASHRC_BLOCK="# >>> tmux autostart >>>
 # Ogni terminale interattivo (anche ogni ssh) apre la sessione tmux: il primo si aggancia, gli altri
-# ricevono una vista propria (agents-linux-setup/strumenti/tmux.sh)
+# ricevono una vista propria (agents-linux-setup/tools/tmux.sh)
 if [[ -n \"\$PS1\" ]] && [[ -z \"\$TMUX\" ]]; then
     \"\$HOME/.local/bin/tmux-$TMUX_SESSION\"
 fi
@@ -288,7 +331,7 @@ if [[ -n \"\$PS1\" ]] && [[ -n \"\$TMUX\" ]]; then
 fi
 # <<< tmux autostart <<<"
 if BLOCK="$BASHRC_BLOCK" python3 -c 'import os, sys; sys.exit(os.environ["BLOCK"] not in open(sys.argv[1]).read())' "$HOME/.bashrc"; then
-    echo "✅ Avvio automatico gia' aggiornato nel ~/.bashrc."
+    echo "✅ $(t "Automatic start already up to date in ~/.bashrc." "Avvio automatico gia' aggiornato nel ~/.bashrc.")"
 elif grep -Fq "# >>> tmux autostart >>>" "$HOME/.bashrc"; then
     # versione precedente del blocco: la sostituisco con quella nuova
     cp "$HOME/.bashrc" "$HOME/.bashrc.bak-$(date +%Y%m%d-%H%M%S)"
@@ -299,51 +342,53 @@ s = open(path).read()
 s = re.sub(r"# >>> tmux autostart >>>\n.*?# <<< tmux autostart <<<\n?", lambda _: os.environ["BLOCK"] + "\n", s, count=1, flags=re.S)
 open(path, "w").write(s)
 PY
-    echo "✅ Avvio automatico aggiornato nel ~/.bashrc (copia di prima in ~/.bashrc.bak-*)."
+    echo "✅ $(t "Automatic start updated in ~/.bashrc (previous copy in ~/.bashrc.bak-*)." "Avvio automatico aggiornato nel ~/.bashrc (copia di prima in ~/.bashrc.bak-*).")"
 elif grep -Eq '^[^#]*tmux +(attach|new)' "$HOME/.bashrc"; then
-    echo "⚠️ Nel ~/.bashrc c'e' un avvio di tmux scritto a mano: non lo tocco."
-    echo "   Sostituiscilo con: \"\$HOME/.local/bin/tmux-$TMUX_SESSION\" e rilancia questo script."
+    echo "⚠️ $(t "~/.bashrc has a tmux start written by hand: leaving it alone." "Nel ~/.bashrc c'e' un avvio di tmux scritto a mano: non lo tocco.")"
+    echo "   $(t "Replace it with: \"\$HOME/.local/bin/tmux-$TMUX_SESSION\" and run this script again." "Sostituiscilo con: \"\$HOME/.local/bin/tmux-$TMUX_SESSION\" e rilancia questo script.")"
 else
-    echo "   Ogni nuovo terminale apre la sessione tmux \"$TMUX_SESSION\": il primo si aggancia, gli altri"
-    echo "   ricevono una vista propria. Chiudendo la finestra la sessione resta viva."
-    if ask_yes "Installare l'avvio automatico nel ~/.bashrc?"; then
+    echo "   $(t "Every new terminal opens the tmux session \"$TMUX_SESSION\": the first one attaches, the others" "Ogni nuovo terminale apre la sessione tmux \"$TMUX_SESSION\": il primo si aggancia, gli altri")"
+    echo "   $(t "get a view of their own. Closing the window keeps the session alive." "ricevono una vista propria. Chiudendo la finestra la sessione resta viva.")"
+    if ask_yes "$(t "Install the automatic start in ~/.bashrc?" "Installare l'avvio automatico nel ~/.bashrc?")"; then
         printf '\n%s\n' "$BASHRC_BLOCK" >> "$HOME/.bashrc"
-        echo "✅ Avvio automatico aggiunto al ~/.bashrc: vale dal prossimo terminale."
+        echo "✅ $(t "Automatic start added to ~/.bashrc: it applies from the next terminal." "Avvio automatico aggiunto al ~/.bashrc: vale dal prossimo terminale.")"
     else
-        echo "ℹ️ Avvio automatico non installato."
+        echo "ℹ️ $(t "Automatic start not installed." "Avvio automatico non installato.")"
     fi
 fi
 
-echo "🚀 2. Sessione tmux all'accensione del PC, e di nuovo in piedi se cade..."
+echo "🚀 2. $(t "tmux session when the PC starts, and back up if it dies..." "Sessione tmux all'accensione del PC, e di nuovo in piedi se cade...")"
 UNIT_NAME="tmux-$TMUX_SESSION.service"
 UNIT_FILE="$HOME/.config/systemd/user/$UNIT_NAME"
 TMUX_BIN="$(command -v tmux)"
 linger_on() { [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = "yes" ]; }
 if ! systemctl --user show-environment >/dev/null 2>&1; then
     # per esempio in un container, o in una sessione senza il gestore dei servizi dell'utente
-    echo "ℹ️ Il gestore dei servizi dell'utente (systemd --user) non risponde: salto l'avvio all'accensione."
+    echo "ℹ️ $(t "The user service manager (systemd --user) does not answer: skipping the start at power-on." "Il gestore dei servizi dell'utente (systemd --user) non risponde: salto l'avvio all'accensione.")"
     INSTALL_UNIT=0
 elif systemctl --user is-enabled --quiet "$UNIT_NAME" 2>/dev/null && linger_on; then
-    echo "✅ Servizio $UNIT_NAME gia' abilitato all'accensione."
+    echo "✅ $(t "Service $UNIT_NAME already enabled at power-on." "Servizio $UNIT_NAME gia' abilitato all'accensione.")"
     INSTALL_UNIT=1
 else
-    echo "   All'accensione parte da sola la sessione \"$TMUX_SESSION\" con la griglia salvata, anche senza"
-    echo "   accesso grafico: da remoto la trovi gia' pronta. Se tmux cade (memoria esaurita, sessione"
-    echo "   grafica chiusa) riparte da solo con l'ultimo salvataggio."
-    if ask_yes "Installare l'avvio della sessione all'accensione?"; then
+    echo "   $(t "At power-on the session \"$TMUX_SESSION\" starts by itself with the saved layout, even without" "All'accensione parte da sola la sessione \"$TMUX_SESSION\" con la griglia salvata, anche senza")"
+    echo "   $(t "a graphical login: from remote you find it ready. If tmux dies (out of memory, graphical" "accesso grafico: da remoto la trovi gia' pronta. Se tmux cade (memoria esaurita, sessione")"
+    echo "   $(t "session closed) it starts again by itself from the last save." "grafica chiusa) riparte da solo con l'ultimo salvataggio.")"
+    if ask_yes "$(t "Install the session start at power-on?" "Installare l'avvio della sessione all'accensione?")"; then
         INSTALL_UNIT=1
     else
         INSTALL_UNIT=0
-        echo "ℹ️ Avvio all'accensione non installato."
+        echo "ℹ️ $(t "Start at power-on not installed." "Avvio all'accensione non installato.")"
     fi
 fi
 if [ "$INSTALL_UNIT" -eq 1 ]; then
     mkdir -p "$(dirname "$UNIT_FILE")"
     TMP_UNIT="$(mktemp)"
+    UNIT_DESC="$(t "tmux session \"$TMUX_SESSION\": starts at power-on and restarts if it dies" \
+                   "Sessione tmux \"$TMUX_SESSION\": parte all'accensione e riparte se cade")"
     cat > "$TMP_UNIT" <<EOF
-# Scritto da agents-linux-setup/strumenti/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 [Unit]
-Description=Sessione tmux "$TMUX_SESSION": parte all'accensione e riparte se cade
+Description=$UNIT_DESC
 Documentation=man:tmux(1)
 
 [Service]
@@ -371,14 +416,14 @@ EOF
         rm -f "$TMP_UNIT"
     else
         mv "$TMP_UNIT" "$UNIT_FILE"
-        echo "✅ $UNIT_FILE scritto."
+        echo "✅ $UNIT_FILE $(t written. scritto.)"
     fi
     systemctl --user daemon-reload
     systemctl --user enable --quiet "$UNIT_NAME"
     # "linger": il gestore dei servizi dell'utente parte al boot, senza aspettare l'accesso
     if ! linger_on; then
         loginctl enable-linger "$USER" 2>/dev/null || { has_sudo && sudo loginctl enable-linger "$USER"; } \
-            || echo "⚠️ linger non attivato (serve l'admin: sudo loginctl enable-linger $USER): la sessione parte al primo accesso."
+            || echo "⚠️ $(t "linger not enabled (the admin must run: sudo loginctl enable-linger $USER): the session starts at the first login." "linger non attivato (serve l'admin: sudo loginctl enable-linger $USER): la sessione parte al primo accesso.")"
     fi
     # salvataggio allo spegnimento: servizio di sistema che si ferma PRIMA del gestore dell'utente
     # (l'arresto va in ordine inverso: After=user@UID vuol dire "fermati prima"), quando i pannelli
@@ -386,10 +431,11 @@ EOF
     # salvataggio automatico che uno a meta'.
     SAVE_UNIT="/etc/systemd/system/tmux-save-at-shutdown-$USER.service"
     TMP_SAVE="$(mktemp)"
+    SAVE_DESC="$(t "Saves the tmux layout of $USER before shutdown" "Salva la griglia tmux di $USER prima dello spegnimento")"
     cat > "$TMP_SAVE" <<EOF
-# Scritto da agents-linux-setup/strumenti/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 [Unit]
-Description=Salva la griglia tmux di $USER prima dello spegnimento
+Description=$SAVE_DESC
 After=user@$(id -u).service
 
 [Service]
@@ -408,7 +454,7 @@ EOF
         sudo install -m 0644 "$TMP_SAVE" "$SAVE_UNIT"
         rm -f "$TMP_SAVE"
         sudo systemctl daemon-reload
-        echo "✅ $SAVE_UNIT scritto."
+        echo "✅ $SAVE_UNIT $(t written. scritto.)"
     else
         rm -f "$TMP_SAVE"
     fi
@@ -417,22 +463,22 @@ EOF
             systemctl is-enabled --quiet "$(basename "$SAVE_UNIT")" 2>/dev/null || sudo systemctl enable --quiet "$(basename "$SAVE_UNIT")"
             systemctl is-active --quiet "$(basename "$SAVE_UNIT")" || sudo systemctl start "$(basename "$SAVE_UNIT")"
         fi
-        echo "✅ Salvataggio della griglia allo spegnimento attivo."
+        echo "✅ $(t "Saving the layout at shutdown is active." "Salvataggio della griglia allo spegnimento attivo.")"
     else
-        echo "ℹ️ Niente salvataggio allo spegnimento (servizio di sistema, serve sudo): resta quello automatico ogni 15 minuti."
+        echo "ℹ️ $(t "No save at shutdown (system service, needs sudo): the automatic one every 15 minutes remains." "Niente salvataggio allo spegnimento (servizio di sistema, serve sudo): resta quello automatico ogni 15 minuti.")"
     fi
     if systemctl --user is-active --quiet "$UNIT_NAME"; then
-        echo "✅ Servizio $UNIT_NAME attivo."
+        echo "✅ $(t "Service $UNIT_NAME active." "Servizio $UNIT_NAME attivo.")"
     elif tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then
         # la sessione di adesso e' nata da un terminale: il servizio la prende dal prossimo avvio
-        echo "✅ Servizio abilitato: la sessione aperta adesso resta com'e', dal prossimo avvio la gestisce lui."
+        echo "✅ $(t "Service enabled: the session open now stays as it is, from the next boot the service manages it." "Servizio abilitato: la sessione aperta adesso resta com'e', dal prossimo avvio la gestisce lui.")"
     else
         systemctl --user start "$UNIT_NAME"
-        echo "✅ Servizio $UNIT_NAME avviato."
+        echo "✅ $(t "Service $UNIT_NAME started." "Servizio $UNIT_NAME avviato.")"
     fi
 fi
 
-echo "🖥️ 3. Terminale all'accesso grafico, gia' collegato alla sessione..."
+echo "🖥️ 3. $(t "Terminal at graphical login, already attached to the session..." "Terminale all'accesso grafico, gia' collegato alla sessione...")"
 DESKTOP_FILE="$HOME/.config/autostart/tmux-$TMUX_SESSION-terminal.desktop"
 # comando del terminale del desktop di questo PC
 TERM_EXEC=""
@@ -446,25 +492,27 @@ write_desktop_file() {
     cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Terminale tmux $TMUX_SESSION
-Comment=Apre il terminale collegato alla sessione tmux "$TMUX_SESSION" (agents-linux-setup/strumenti/tmux.sh)
+Name=tmux terminal $TMUX_SESSION
+Name[it]=Terminale tmux $TMUX_SESSION
+Comment=Opens the terminal attached to the tmux session "$TMUX_SESSION" (agents-linux-setup/tools/tmux.sh)
+Comment[it]=Apre il terminale collegato alla sessione tmux "$TMUX_SESSION" (agents-linux-setup/tools/tmux.sh)
 Exec=$TERM_EXEC
 Icon=utilities-terminal
 X-GNOME-Autostart-enabled=true
 EOF
 }
 if [ -z "$TERM_EXEC" ]; then
-    echo "ℹ️ Nessun terminale grafico su questo PC: salto."
+    echo "ℹ️ $(t "No graphical terminal on this PC: skipping." "Nessun terminale grafico su questo PC: salto.")"
 elif [ -f "$DESKTOP_FILE" ] && grep -Fqx "Exec=$TERM_EXEC" "$DESKTOP_FILE"; then
-    echo "✅ Terminale all'accesso gia' configurato."
+    echo "✅ $(t "Terminal at login already configured." "Terminale all'accesso gia' configurato.")"
 elif [ -f "$DESKTOP_FILE" ]; then
     write_desktop_file
-    echo "✅ Terminale all'accesso aggiornato ($TERM_EXEC)."
-elif ask_yes "Aprire il terminale con tmux all'accesso grafico?"; then
+    echo "✅ $(t "Terminal at login updated" "Terminale all'accesso aggiornato") ($TERM_EXEC)."
+elif ask_yes "$(t "Open the terminal with tmux at graphical login?" "Aprire il terminale con tmux all'accesso grafico?")"; then
     write_desktop_file
-    echo "✅ Al prossimo accesso si apre il terminale sulla sessione \"$TMUX_SESSION\"."
+    echo "✅ $(t "At the next login the terminal opens on the session \"$TMUX_SESSION\"." "Al prossimo accesso si apre il terminale sulla sessione \"$TMUX_SESSION\".")"
 else
-    echo "ℹ️ Terminale all'accesso non configurato."
+    echo "ℹ️ $(t "Terminal at login not configured." "Terminale all'accesso non configurato.")"
 fi
 
-echo "✅ tmux installato e configurato."
+echo "✅ $(t "tmux installed and configured." "tmux installato e configurato.")"

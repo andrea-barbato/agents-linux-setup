@@ -1,5 +1,5 @@
 # Controlli degli script: sintassi (bash -n) e shellcheck su tutti gli script bash del repository,
-# compresi quelli senza estensione in strumenti/ (riconosciuti dalla prima riga). Il blocco per
+# compresi quelli senza estensione in tools/ (riconosciuti dalla prima riga). Il blocco per
 # ~/.xsessionrc e' un frammento sh senza "#!": si controlla come sh.
 name: Controlli
 

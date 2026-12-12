@@ -1,0 +1,92 @@
+#!/bin/bash
+# unlock-keyring — sblocca il portachiavi del desktop ("login", gnome-keyring) da un terminale
+# qualsiasi, anche in ssh, senza la finestra "Sblocca portachiavi" sullo schermo del PC.
+# Installato in ~/.local/bin da agents-linux-setup (sezione remote-access).
+#
+# PERCHE': con l'accesso automatico la password non viene mai digitata, quindi il portachiavi resta
+# bloccato e chi ci tiene i segreti non li legge: gh ("token invalid"), i browser (password salvate),
+# VS Code (account). La finestra di sblocco compare sul PC: da remoto nessuno puo' rispondere.
+# ssh e sudo non c'entrano: usano la password di sistema, non il portachiavi.
+#
+# USO:  unlock-keyring          chiede la password (non si vede mentre scrivi) e sblocca
+#       unlock-keyring --check  dice solo se e' bloccato
+# La password passa per stdin a python, mai sulla riga di comando (non compare in `ps`).
+# Usa l'interfaccia interna di gnome-keyring UnlockWithMasterPassword (la stessa di Seahorse).
+set -euo pipefail
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
+# file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui)
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+COLLECTION=/org/freedesktop/secrets/collection/login
+
+is_locked() {
+    busctl --user get-property org.freedesktop.secrets "$COLLECTION" org.freedesktop.Secret.Collection Locked 2>/dev/null | grep true >/dev/null
+}
+
+usage() {
+    if [ "$LINGUA" = it ]; then
+        cat <<'EOF'
+unlock-keyring — sblocca il portachiavi del desktop ("login", gnome-keyring) da un terminale
+qualsiasi, anche in ssh, senza la finestra "Sblocca portachiavi" sullo schermo del PC.
+Con l'accesso automatico il portachiavi resta bloccato e gh, i browser e VS Code non ritrovano i loro
+segreti; ssh e sudo non c'entrano (usano la password di sistema).
+
+USO:  unlock-keyring          chiede la password (non si vede mentre scrivi) e sblocca
+      unlock-keyring --check  dice solo se e' bloccato
+EOF
+    else
+        cat <<'EOF'
+unlock-keyring — unlocks the desktop keyring ("login", gnome-keyring) from any terminal, ssh too,
+without the "Unlock Keyring" window on the PC's screen.
+With automatic login the keyring stays locked and gh, the browsers and VS Code can't read their
+secrets; ssh and sudo are not affected (they use the system password).
+
+USAGE:  unlock-keyring          asks for the password (it does not show while you type) and unlocks
+        unlock-keyring --check  only says whether it is locked
+EOF
+    fi
+}
+
+case "${1:-}" in
+    --check)
+        if is_locked; then echo "🔒 $(t "Keyring locked" "Portachiavi bloccato")"; exit 1
+        else echo "🔓 $(t "Keyring unlocked" "Portachiavi sbloccato")"; exit 0; fi ;;
+    -h|--help) usage; exit 0 ;;
+esac
+
+if ! is_locked; then
+    echo "🔓 $(t "Keyring already unlocked." "Portachiavi gia' sbloccato.")"
+    exit 0
+fi
+
+read -rsp "$(t "Keyring password of $(id -un): " "Password di $(id -un) per il portachiavi: ")" PW
+echo
+printf '%s' "$PW" | python3 -c '
+import sys
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+pw = sys.stdin.buffer.read()
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+session = bus.call_sync("org.freedesktop.secrets", "/org/freedesktop/secrets", "org.freedesktop.Secret.Service",
+                        "OpenSession", GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))),
+                        GLib.VariantType("(vo)"), 0, -1, None).unpack()[1]
+try:
+    bus.call_sync("org.freedesktop.secrets", "/org/freedesktop/secrets",
+                  "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface", "UnlockWithMasterPassword",
+                  GLib.Variant("(o(oayays))", (sys.argv[1], (session, b"", pw, "text/plain"))),
+                  None, 0, -1, None)
+except GLib.Error as e:
+    sys.exit("❌ " + sys.argv[2] + (sys.argv[3] if "invalid" in e.message else e.message))
+' "$COLLECTION" "$(t "Not unlocked: " "Non sbloccato: ")" "$(t "wrong password" "password sbagliata")"
+unset PW
+
+if is_locked; then
+    echo "❌ $(t "The keyring still shows as locked." "Il portachiavi risulta ancora bloccato.")"
+    exit 1
+fi
+echo "🔓 $(t "Keyring unlocked: gh, browsers and VS Code can read their secrets again." \
+    "Portachiavi sbloccato: gh, browser e VS Code ritrovano i loro segreti.")"

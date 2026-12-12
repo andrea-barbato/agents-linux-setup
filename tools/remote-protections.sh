@@ -1,5 +1,5 @@
 #!/bin/bash
-# protezioni-remoto.sh — il PC resta raggiungibile da remoto (Twingate + ssh): non cade per memoria
+# remote-protections.sh — il PC resta raggiungibile da remoto (Twingate + ssh): non cade per memoria
 #   esaurita, dopo un crash del kernel si riavvia da solo e, a richiesta, non si sospende chiudendo il
 #   coperchio con l'alimentatore. Sudo.
 #
@@ -20,17 +20,18 @@
 #             il log resta in /var/lib/systemd/pstore) e kernel.hardlockup_panic = 1 (un blocco totale
 #             di una CPU diventa un panic, quindi un riavvio). NON softlockup_panic ne' hung_task_panic:
 #             scattano anche sotto carico, per blocchi che si riprendono da soli.
-#   coperchio con --niente-sospensione: /etc/systemd/logind.conf.d/90-lid-ac.conf con
+#   coperchio con --no-sleep: /etc/systemd/logind.conf.d/90-lid-ac.conf con
 #             HandleLidSwitchExternalPower=ignore. Con l'alimentatore il coperchio chiuso non sospende,
 #             a batteria si' (PC nello zaino). La sospensione per inattivita' dipende dal desktop: la
-#             toglie la sezione accesso-remoto (gsettings o xfconf), non questo script.
+#             toglie la sezione remote-access (gsettings o xfconf), non questo script.
 #   docker0   con --docker-bip: Docker sempre su 172.17.0.1 ("bip" in /etc/docker/daemon.json), cosi'
 #             una risorsa Twingate che punta a 172.17.0.1 (il PC visto dal connector in Docker) non
 #             cambia mai. Solo se daemon.json non c'e' ancora; vale dal prossimo riavvio di Docker.
 #   Non riavvia nulla: si puo' lanciare anche mentre si e' collegati da remoto.
 #
-# USO:  ./protezioni-remoto.sh [--niente-sospensione] [--docker-bip]   applica (idempotente)
-#       ./protezioni-remoto.sh --check                                stato, senza sudo e senza modifiche
+# USO:  ./remote-protections.sh [--no-sleep] [--docker-bip]   applica (idempotente)
+#       ./remote-protections.sh --check                       stato, senza sudo e senza modifiche
+#       ./remote-protections.sh --help                        l'aiuto
 #
 # ROLLBACK:
 #   sudo rm /etc/sysctl.d/90-panic-reboot.conf && sudo sysctl -w kernel.panic=0 kernel.hardlockup_panic=0
@@ -40,6 +41,38 @@
 #           /etc/systemd/system/{docker,NetworkManager,wpa_supplicant,systemd-resolved}.service.d/90-remote-access-oom.conf
 #   sudo systemctl daemon-reload     (i valori in /proc tornano normali al prossimo riavvio)
 set -euo pipefail
+# lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
+# file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui). Con sudo HOME puo'
+# essere quella di root: allora vale LINUX_SETUP_LANG (lo passa il setup) o la lingua del sistema.
+LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
+t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
+usage() {
+    if [ "$LINGUA" = it ]; then
+        cat <<'EOF'
+remote-protections.sh — il PC resta raggiungibile da remoto (Twingate + ssh): non cade per memoria
+esaurita, dopo un crash del kernel si riavvia da solo e, a richiesta, non si sospende chiudendo il
+coperchio con l'alimentatore. Sudo. Non riavvia nulla: si puo' lanciare anche da remoto.
+
+USO:  ./remote-protections.sh [--no-sleep] [--docker-bip]   applica (idempotente)
+      ./remote-protections.sh --check                       stato, senza sudo e senza modifiche
+  --no-sleep    con l'alimentatore il coperchio chiuso non sospende (a batteria si')
+  --docker-bip  Docker sempre su 172.17.0.1 (solo se /etc/docker/daemon.json non c'e' ancora)
+EOF
+    else
+        cat <<'EOF'
+remote-protections.sh — keeps the PC reachable remotely (Twingate + ssh): it does not drop when memory
+runs out, after a kernel crash it reboots by itself and, on request, it does not suspend when the lid
+is closed on the power adapter. Sudo. It restarts nothing: you can run it while connected remotely.
+
+USAGE:  ./remote-protections.sh [--no-sleep] [--docker-bip]   applies (idempotent)
+        ./remote-protections.sh --check                       state, without sudo and without changes
+  --no-sleep    on the power adapter, closing the lid does not suspend (on battery it does)
+  --docker-bip  Docker always on 172.17.0.1 (only if /etc/docker/daemon.json does not exist yet)
+EOF
+    fi
+}
 
 CHECK_ONLY=0
 NO_SLEEP=0
@@ -47,9 +80,10 @@ DOCKER_BIP_PIN=0
 for a in "$@"; do
     case "$a" in
         --check) CHECK_ONLY=1 ;;
-        --niente-sospensione) NO_SLEEP=1 ;;
+        --no-sleep) NO_SLEEP=1 ;;
         --docker-bip) DOCKER_BIP_PIN=1 ;;
-        *) echo "Uso: $0 [--check] [--niente-sospensione] [--docker-bip]"; exit 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "$(t "Usage" "Uso"): $0 [--check] [--no-sleep] [--docker-bip] (--help)"; exit 2 ;;
     esac
 done
 
@@ -90,7 +124,7 @@ show_pids() {
         [ "$adj" = "-1000" ] || all=0
     done
     if [ -z "$lines" ]; then
-        echo "   ⚠️ $label: nessun processo trovato"
+        echo "   ⚠️ $label: $(t "no process found" "nessun processo trovato")"
         return
     fi
     if [ "$all" -eq 0 ]; then
@@ -106,14 +140,14 @@ lid_prop() { busctl get-property org.freedesktop.login1 /org/freedesktop/login1 
 report() {
     local u c name cfg panic hard ac battery now pinned
     FAILED=0
-    echo "🔍 Accesso remoto: memoria esaurita, crash del kernel, coperchio"
+    echo "🔍 $(t "Remote access: out of memory, kernel crash, lid" "Accesso remoto: memoria esaurita, crash del kernel, coperchio")"
     for u in "${UNITS[@]}"; do
         unit_exists "$u" || continue
         # shellcheck disable=SC2046
         show_pids "$u.service" $(unit_pids "$u")
         cfg=$(systemctl show -p OOMScoreAdjust --value "$u.service")
         if [ "$cfg" != "-1000" ]; then
-            echo "      ↳ ❌ ai prossimi avvii tornerebbe a $cfg"
+            echo "      ↳ ❌ $(t "at the next starts it would go back to $cfg" "ai prossimi avvii tornerebbe a $cfg")"
             FAILED=1
         fi
     done
@@ -124,39 +158,42 @@ report() {
             show_pids "${name#/}" $(container_pids "$c")
         done
         if systemctl is-active --quiet protect-twingate-oom && systemctl is-enabled --quiet protect-twingate-oom 2>/dev/null; then
-            echo "   ✅ protect-twingate-oom attivo (protegge i connector Twingate anche quando ripartono)"
+            echo "   ✅ protect-twingate-oom $(t "active (protects the Twingate connectors also when they restart)" \
+                "attivo (protegge i connector Twingate anche quando ripartono)")"
         else
-            echo "   ❌ protect-twingate-oom non attivo"
+            echo "   ❌ protect-twingate-oom $(t "not active" "non attivo")"
             FAILED=1
         fi
     fi
     # shellcheck disable=SC2046
-    show_pids "sshd in ascolto" $(pgrep -f '^sshd: .*\[listener\]' || true)
+    show_pids "$(t "sshd listening" "sshd in ascolto")" $(pgrep -f '^sshd: .*\[listener\]' || true)
     panic=$(sysctl -n kernel.panic 2>/dev/null || echo "?")
     hard=$(sysctl -n kernel.hardlockup_panic 2>/dev/null || echo "?")
     if [ "$panic" = "20" ] && [ -f "$PANIC_CONF" ]; then
-        echo "   ✅ crash del kernel: riavvio da solo dopo 20 s (hardlockup_panic=$hard)"
+        echo "   ✅ $(t "kernel crash: reboots by itself after 20 s" "crash del kernel: riavvio da solo dopo 20 s") (hardlockup_panic=$hard)"
     else
-        echo "   ❌ crash del kernel: il PC resta fermo (kernel.panic=$panic)"
+        echo "   ❌ $(t "kernel crash: the PC stays stuck" "crash del kernel: il PC resta fermo") (kernel.panic=$panic)"
         FAILED=1
     fi
     ac=$(lid_prop HandleLidSwitchExternalPower)
     battery=$(lid_prop HandleLidSwitch)
     if [ "$ac" = "ignore" ]; then
-        echo "   ✅ coperchio chiuso con l'alimentatore: nessuna sospensione (a batteria: ${battery:-?})"
+        echo "   ✅ $(t "lid closed on the power adapter: no suspend (on battery: ${battery:-?})" \
+            "coperchio chiuso con l'alimentatore: nessuna sospensione (a batteria: ${battery:-?})")"
     elif [ "$NO_SLEEP" -eq 1 ]; then
-        echo "   ❌ coperchio chiuso con l'alimentatore: ${ac:-${battery:-?}}"
+        echo "   ❌ $(t "lid closed on the power adapter" "coperchio chiuso con l'alimentatore"): ${ac:-${battery:-?}}"
         FAILED=1
     else
-        echo "   ℹ️ coperchio chiuso con l'alimentatore: ${ac:-${battery:-?}} (normale per un PC che non fa da server)"
+        echo "   ℹ️ $(t "lid closed on the power adapter" "coperchio chiuso con l'alimentatore"): ${ac:-${battery:-?}}" \
+            "($(t "normal for a PC that is not a server" "normale per un PC che non fa da server"))"
     fi
     if [ -f "$DOCKER_DAEMON_JSON" ] || [ "$DOCKER_BIP_PIN" -eq 1 ]; then
         now=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' || true)
         pinned=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bip",""))' "$DOCKER_DAEMON_JSON" 2>/dev/null || true)
         if [ "$pinned" = "$DOCKER_BIP" ]; then
-            echo "   ✅ Docker fissato su 172.17.0.1 (adesso docker0=${now:-?})"
+            echo "   ✅ $(t "Docker pinned to 172.17.0.1 (now docker0=${now:-?})" "Docker fissato su 172.17.0.1 (adesso docker0=${now:-?})")"
         else
-            echo "   ℹ️ Docker: docker0=${now:-?}, bip fissato=${pinned:-no}"
+            echo "   ℹ️ Docker: docker0=${now:-?}, $(t "pinned bip" "bip fissato")=${pinned:-no}"
         fi
     fi
 }
@@ -167,11 +204,12 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
 fi
 
 sudo -v
-echo "🛡️ 1. Servizi dell'accesso remoto a oom_score_adj -1000 (senza riavviarli)..."
+echo "🛡️ 1. $(t "Remote access services to oom_score_adj -1000 (without restarting them)..." \
+    "Servizi dell'accesso remoto a oom_score_adj -1000 (senza riavviarli)...")"
 for u in "${UNITS[@]}"; do
     unit_exists "$u" || continue
     sudo mkdir -p "/etc/systemd/system/$u.service.d"
-    printf '[Service]\n# accesso remoto: mai ucciso per memoria esaurita (agents-linux-setup/strumenti/protezioni-remoto.sh)\nOOMScoreAdjust=-1000\n' \
+    printf '[Service]\n# accesso remoto: mai ucciso per memoria esaurita (agents-linux-setup/tools/remote-protections.sh)\nOOMScoreAdjust=-1000\n' \
         | sudo tee "/etc/systemd/system/$u.service.d/$DROPIN_NAME" >/dev/null
     for p in $(unit_pids "$u"); do
         echo -1000 | sudo tee "/proc/$p/oom_score_adj" >/dev/null 2>&1 || true
@@ -181,10 +219,10 @@ done
 sudo systemctl daemon-reload
 
 if has_docker; then
-    echo "🔌 2. Container Twingate: servizio protect-twingate-oom..."
+    echo "🔌 2. $(t "Twingate containers: protect-twingate-oom service..." "Container Twingate: servizio protect-twingate-oom...")"
     sudo tee "$WATCHER_BIN" >/dev/null <<'EOF'
 #!/bin/bash
-# Scritto da agents-linux-setup/strumenti/protezioni-remoto.sh: porta a oom_score_adj -1000 i processi dei
+# Scritto da agents-linux-setup/tools/remote-protections.sh: porta a oom_score_adj -1000 i processi dei
 # container del connector Twingate (nome twingate-* o immagine twingate/connector), subito e a ogni avvio.
 set -u
 protect() {
@@ -196,7 +234,7 @@ protect() {
     for p in $(cat "/sys/fs/cgroup$(cut -d: -f3- "/proc/$pid/cgroup")/cgroup.procs" 2>/dev/null); do
         { echo -1000 > "/proc/$p/oom_score_adj"; } 2>/dev/null || true
     done
-    echo "oom_score_adj -1000 su ${name#/} (pid $pid)"
+    echo "oom_score_adj -1000: ${name#/} (pid $pid)"
 }
 for c in $(docker ps -q); do protect "$c"; done
 # se dockerd si riavvia il flusso si chiude: lo script esce e systemd lo rilancia
@@ -206,7 +244,8 @@ EOF
     sudo chmod 755 "$WATCHER_BIN"
     sudo tee "$WATCHER_UNIT" >/dev/null <<EOF
 [Unit]
-Description=Connector Twingate mai ucciso per memoria esaurita (oom_score_adj -1000)
+Description=$(t "Twingate connector never killed when memory runs out (oom_score_adj -1000)" \
+    "Connector Twingate mai ucciso per memoria esaurita (oom_score_adj -1000)")
 Wants=docker.service
 After=docker.service
 StartLimitIntervalSec=0
@@ -223,12 +262,12 @@ EOF
     sudo systemctl enable protect-twingate-oom.service >/dev/null 2>&1
     sudo systemctl restart protect-twingate-oom.service
 else
-    echo "ℹ️ 2. Docker non c'e': niente servizio per il connector."
+    echo "ℹ️ 2. $(t "Docker is not installed: no service for the connector." "Docker non c'e': niente servizio per il connector.")"
 fi
 
-echo "🔁 3. Crash del kernel: riavvio da solo dopo 20 secondi..."
+echo "🔁 3. $(t "Kernel crash: reboot by itself after 20 seconds..." "Crash del kernel: riavvio da solo dopo 20 secondi...")"
 sudo tee "$PANIC_CONF" >/dev/null <<'EOF'
-# Scritto da agents-linux-setup/strumenti/protezioni-remoto.sh: rilancialo per aggiornarlo.
+# Scritto da agents-linux-setup/tools/remote-protections.sh: rilancialo per aggiornarlo.
 # Dopo un crash del kernel (panic) riavvia da solo in 20 secondi: il PC torna raggiungibile senza
 # nessuno davanti. Il log del crash resta in /var/lib/systemd/pstore.
 kernel.panic = 20
@@ -239,12 +278,12 @@ EOF
 sudo sysctl -q -p "$PANIC_CONF" 2>/dev/null || sudo sysctl -q -w kernel.panic=20
 
 if [ "$NO_SLEEP" -eq 1 ]; then
-    echo "💻 4. Coperchio chiuso con l'alimentatore: nessuna sospensione..."
+    echo "💻 4. $(t "Lid closed on the power adapter: no suspend..." "Coperchio chiuso con l'alimentatore: nessuna sospensione...")"
     sudo mkdir -p "$(dirname "$LID_DROPIN")"
     sudo tee "$LID_DROPIN" >/dev/null <<'EOF'
 [Login]
 # Con l'alimentatore il coperchio chiuso non sospende: il PC resta raggiungibile da remoto
-# (agents-linux-setup/strumenti/protezioni-remoto.sh). A batteria vale HandleLidSwitch, cioe' suspend.
+# (agents-linux-setup/tools/remote-protections.sh). A batteria vale HandleLidSwitch, cioe' suspend.
 HandleLidSwitchExternalPower=ignore
 EOF
     # rilegge la configurazione senza chiudere le sessioni
@@ -252,7 +291,7 @@ EOF
 fi
 
 if [ "$DOCKER_BIP_PIN" -eq 1 ] && has_docker; then
-    echo "🐳 5. Docker sempre su 172.17.0.1..."
+    echo "🐳 5. $(t "Docker always on 172.17.0.1..." "Docker sempre su 172.17.0.1...")"
     if [ ! -f "$DOCKER_DAEMON_JSON" ]; then
         TMP_JSON="$(mktemp)"
         printf '{ "bip": "%s" }\n' "$DOCKER_BIP" > "$TMP_JSON"
@@ -260,16 +299,18 @@ if [ "$DOCKER_BIP_PIN" -eq 1 ] && has_docker; then
         if dockerd --validate --config-file "$TMP_JSON" >/dev/null 2>&1; then
             sudo install -d -m 0755 "$(dirname "$DOCKER_DAEMON_JSON")"
             sudo install -m 0644 "$TMP_JSON" "$DOCKER_DAEMON_JSON"
-            echo "✅ $DOCKER_DAEMON_JSON scritto: vale dal prossimo riavvio di Docker (non lo riavvio adesso)."
+            echo "✅ $(t "$DOCKER_DAEMON_JSON written: it applies from the next Docker restart (not restarting it now)." \
+                "$DOCKER_DAEMON_JSON scritto: vale dal prossimo riavvio di Docker (non lo riavvio adesso).")"
         else
-            echo "❌ Configurazione non valida per questo Docker: non la scrivo."
+            echo "❌ $(t "Invalid configuration for this Docker: not writing it." "Configurazione non valida per questo Docker: non la scrivo.")"
         fi
         rm -f "$TMP_JSON"
     elif python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("bip") != sys.argv[2])' "$DOCKER_DAEMON_JSON" "$DOCKER_BIP" 2>/dev/null; then
-        echo "✅ bip gia' fissato in $DOCKER_DAEMON_JSON."
+        echo "✅ $(t "bip already pinned in $DOCKER_DAEMON_JSON." "bip gia' fissato in $DOCKER_DAEMON_JSON.")"
     else
-        echo "⚠️ $DOCKER_DAEMON_JSON ha altre impostazioni: non lo tocco. Aggiungi a mano \"bip\": \"$DOCKER_BIP\","
-        echo "   poi controlla con: sudo dockerd --validate --config-file $DOCKER_DAEMON_JSON"
+        echo "⚠️ $(t "$DOCKER_DAEMON_JSON has other settings: not touching it. Add by hand \"bip\": \"$DOCKER_BIP\"," \
+            "$DOCKER_DAEMON_JSON ha altre impostazioni: non lo tocco. Aggiungi a mano \"bip\": \"$DOCKER_BIP\",")"
+        echo "   $(t "then check with" "poi controlla con"): sudo dockerd --validate --config-file $DOCKER_DAEMON_JSON"
     fi
 fi
 
@@ -291,8 +332,8 @@ echo "------------------------------------------------"
 report
 echo "------------------------------------------------"
 if [ "$FAILED" -eq 0 ]; then
-    echo "✅ Accesso remoto protetto."
+    echo "✅ $(t "Remote access protected." "Accesso remoto protetto.")"
 else
-    echo "⚠️ Qualcosa non va (vedi sopra). Log del servizio: journalctl -u protect-twingate-oom -n 20"
+    echo "⚠️ $(t "Something is wrong (see above). Service log" "Qualcosa non va (vedi sopra). Log del servizio"): journalctl -u protect-twingate-oom -n 20"
 fi
 exit "$FAILED"
