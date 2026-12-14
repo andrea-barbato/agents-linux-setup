@@ -108,6 +108,7 @@ if [ "$(scelta protezioni.agenti)" = si ] && ha jq; then
 fi
 [ -f "$HOME/.claude/private-dirs.txt" ] && [ -f "$HOME/.claude/hooks/private-dirs.py" ] \
     && { bash "$QUI/tools/private-dirs.sh" | tail -1 || true; }
+bash "$QUI/tools/agent-rules.sh" || true
 # strumenti installati prima con il nome italiano: il nuovo prende il loro posto
 for vecchio in desktop-remoto:remote-desktop sblocca-portachiavi:unlock-keyring; do
     if [ -x "$HOME/.local/bin/${vecchio%%:*}" ]; then

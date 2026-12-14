@@ -256,6 +256,8 @@ if [ ${#SOLO[@]} -gt 0 ]; then
 else
     for r in "${SEZIONI[@]}"; do esegui_sezione "$(campo "$r" 1)" 0; done
 fi
+# global rules for Claude Code, Codex and agy (English; sudo only in a tmux window): last, after the agents
+bash "$QUI/tools/agent-rules.sh" | sed 's/^/   /' || true
 
 titolo "Summary" "Riepilogo"
 printf '%s\n' "${ESITI[@]}"
