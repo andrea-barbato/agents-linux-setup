@@ -12,6 +12,8 @@
 #         ./tools/agent-rules.sh --remove   take the block out of every file
 set -euo pipefail
 
+# the backticks are Markdown for the agents, not command substitution
+# shellcheck disable=SC2016
 BLOCK='<!-- agent-rules:start -->
 ## Global rules
 - Write scripts, commands, file names, code comments and agent files (AGENTS.md, CLAUDE.md) in English. Reply to the user in their language.
