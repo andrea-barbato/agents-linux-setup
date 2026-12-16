@@ -7,6 +7,7 @@
 code.desktop com.visualstudio.code.desktop com.microsoft.VSCode.desktop
 firefox.desktop firefox_firefox.desktop org.mozilla.firefox.desktop
 xfce4-terminal.desktop org.xfce.terminal.desktop org.gnome.Terminal.desktop
+remote-pcs.desktop
 com.discordapp.Discord.desktop discord.desktop
 google-chrome.desktop
 pgadmin4.desktop
