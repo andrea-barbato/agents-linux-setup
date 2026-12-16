@@ -40,6 +40,23 @@ cd agents-pc-setup && ./mac/setup.sh --profile entrambi
 
 It installs Homebrew if missing, asks the language and saves the answers in `~/.config/agents-pc-setup/scelte`.
 
+## What to install: ask an agent
+
+The advice is to open an agent (Claude Code, Codex or agy) right in this folder and ask it what to
+install on your PC:
+
+```bash
+cd agents-pc-setup && claude      # or codex, or agy
+```
+
+> What should I install on this PC? I use it for …
+
+The agent reads [`AGENTS.md`](AGENTS.md) and the **[what to install](docs/STRUMENTI.en.md)** guide:
+profiles, what the installation already has and the tools to add depending on the needs (memory
+protections, agents-test-queue, agents-mailbox, agents-chat-port, agents-app-bridge, XFCE desktop,
+programs). On a new PC with no agent yet, run the setup first (the `remoto` profile installs the
+agents), then ask.
+
 ## Language
 
 At the start `setup.sh` asks for the language (English / Italiano) and remembers it: `login.sh`,
@@ -127,6 +144,7 @@ only if you answer yes (the default answer is no). A different account: `GITHUB_
 
 ## Documentation
 
+- **[docs/STRUMENTI.en.md](docs/STRUMENTI.en.md)**: what to install, depending on the needs.
 - **[docs/GUIDA.en.md](docs/GUIDA.en.md)**: how it works, procedure for a new PC, servers without sudo,
   daily use, troubleshooting, the system files it writes.
 - **[docs/tmux.en.md](docs/tmux.en.md)**: tmux quick guide.
