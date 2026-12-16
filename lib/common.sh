@@ -196,6 +196,20 @@ salva_scelta() {
     mv "$tmp" "$SCELTE"
 }
 
+dimentica_scelta() {  # $1 key: the next run asks it again
+    local tmp
+    [ -f "$SCELTE" ] || return 0
+    tmp="$(mktemp "$CONFIG_DIR/.scelte.XXXXXX")"
+    grep -v "^$1=" "$SCELTE" > "$tmp" || true
+    mv "$tmp" "$SCELTE"
+}
+
+# The setup never uninstalls: a "si" turned into "no" only stops installing it. Where to find the command.
+ricorda_come_togliere() {  # $1 what (already in the chosen language)
+    info "Not uninstalling $1: the setup never removes anything. To remove it: docs/STRUMENTI.en.md, \"Removing something\"." \
+         "Non disinstallo $1: il setup non toglie mai niente. Per toglierlo: docs/STRUMENTI.md, \"Togliere qualcosa\"."
+}
+
 # Le sezioni avevano nomi italiani: le scelte salvate con quei nomi passano ai nomi nuovi (una volta).
 migra_scelte() {
     [ -f "$SCELTE" ] && grep -q '^sezione\.' "$SCELTE" 2>/dev/null || return 0
@@ -241,6 +255,8 @@ chiedi_sn() {
     else
         risposta=no
     fi
+    # the new answer replaces the old one; from "si" to "no" nothing is uninstalled
+    [ "$salvata" = si ] && [ "$risposta" = no ] && ricorda_come_togliere "($chiave)"
     salva_scelta "$chiave" "$risposta"
     [ "$risposta" = si ]
 }
@@ -356,6 +372,7 @@ chiedi_lista() {
             if grep -qxF -- "${voci[$r]}" <<< "$out"; then
                 LISTA_SI+=("${voci[$r]}"); salva_scelta "$chiave.${voci[$r]}" si
             else
+                [ "$(scelta "$chiave.${voci[$r]}")" = si ] && ricorda_come_togliere "${etichette[$r]}"
                 salva_scelta "$chiave.${voci[$r]}" no
             fi
         done
@@ -368,6 +385,7 @@ chiedi_lista() {
         if { [ -z "$out" ] && [ "${predef[$r]}" = S ]; } || { [ -n "$out" ] && risposta_si "$out"; }; then
             LISTA_SI+=("${voci[$r]}"); salva_scelta "$chiave.${voci[$r]}" si
         else
+            [ "$(scelta "$chiave.${voci[$r]}")" = si ] && ricorda_come_togliere "${etichette[$r]}"
             salva_scelta "$chiave.${voci[$r]}" no
         fi
     done
@@ -494,9 +512,11 @@ rileva_ruolo() {
 # postazione: from this PC you open the other PCs (network clients, ssh key, remote-pcs).
 # entrambi: both. What is outside the profile is an extra: asked with the answer "no" (saved answers win).
 rileva_profilo() {
-    local def=entrambi
+    local def=entrambi vecchio
+    vecchio="$(scelta profilo)"
     if [ -n "$PROFILO" ]; then
         salva_scelta profilo "$PROFILO"
+        cambio_profilo "$vecchio"
         return 0
     fi
     [ "$RUOLO" = server ] && def=remoto
@@ -508,6 +528,27 @@ rileva_profilo() {
     fi
     chiedi_tra profilo "Profile of this PC?" "Profilo di questo PC?" "$def" remoto postazione entrambi
     PROFILO="$RISPOSTA"
+    cambio_profilo "$vecchio"
+}
+
+# A new profile: the answers that came from the old profile's defaults are asked again with the new ones
+# (sections protections and agents, tmux session at boot). The new answers replace the old ones; leaving
+# the remoto part uninstalls nothing (ricorda_come_togliere).
+cambio_profilo() {  # $1 the profile before (empty: first time)
+    local vecchio="$1" k nuovo_def riaperte=""
+    [ -n "$vecchio" ] && [ "$vecchio" != "$PROFILO" ] || return 0
+    if profilo_remoto; then nuovo_def=si; else nuovo_def=no; fi
+    for k in section.protections section.agents terminale.autostart; do
+        if [ -n "$(scelta "$k")" ] && [ "$(scelta "$k")" != "$nuovo_def" ]; then
+            dimentica_scelta "$k"
+            riaperte="$riaperte $k"
+        fi
+    done
+    info "Profile changed: $vecchio → $PROFILO.${riaperte:+ Asking again, with the defaults of $PROFILO:$riaperte}" \
+         "Profilo cambiato: $vecchio → $PROFILO.${riaperte:+ Richiedo, con le proposte di $PROFILO:$riaperte}"
+    if [ "$nuovo_def" = no ] && [ -n "$riaperte" ]; then
+        ricorda_come_togliere "$(t "what only the remoto profile needed" "quello che serviva solo al profilo remoto")"
+    fi
 }
 profilo_remoto()     { [ "$PROFILO" = remoto ] || [ "$PROFILO" = entrambi ]; }
 profilo_postazione() { [ "$PROFILO" = postazione ] || [ "$PROFILO" = entrambi ]; }

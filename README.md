@@ -140,6 +140,10 @@ con Node di nvm (Codex, Copilot CLI, Azure Functions Core Tools).
 Le scelte sono in `~/.config/agents-pc-setup/scelte` (una riga `chiave=valore`): si possono anche cancellare
 a mano. Ogni sezione si lancia anche da sola: `./sections/04-terminal.sh`.
 
+Rilanciando, le risposte nuove prendono il posto di quelle di prima (anche il profilo: `--profile`). Il setup
+**non disinstalla mai niente**: per togliere qualcosa ci sono i comandi in
+[cosa installare → Togliere qualcosa](docs/STRUMENTI.md#togliere-qualcosa).
+
 ## Livello privato
 
 Quello che è solo tuo (nomi dei PC, `~/.ssh/config`, server di pgAdmin, lanciatori di PWA, progetti di

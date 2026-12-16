@@ -51,3 +51,46 @@ Ubuntu le sezioni fuori dal profilo sono extra: chieste con la risposta no.
 Gli strumenti privati si clonano con l'accesso a GitHub di chi li può leggere (`gh auth login`, poi
 `gh repo clone andrea-barbato/<nome>`), accanto ad `agents-pc-setup`, e si installano con il loro
 `install.sh`.
+
+## Cambiare profilo o scelte
+
+Rilanciando il setup le risposte nuove prendono il posto di quelle di prima:
+
+- **profilo**: `./setup.sh --profile entrambi` (o `remoto`, `postazione`). Il setup richiede, con le proposte
+  del profilo nuovo, le risposte che dipendevano da quello vecchio (sezioni `protections` e `agents`,
+  sessione tmux all'avvio); il resto delle domande del profilo nuovo arriva da sé. Il ruolo si cambia con
+  `--role pc|server`;
+- **una scelta**: `./setup.sh --ask` (richiede tutto, la risposta di prima è la proposta) oppure
+  `./setup.sh --section NOME --ask`.
+
+**Il setup non disinstalla mai niente.** Se una risposta passa da sì a no, smette solo di installare quella
+cosa e ti rimanda qui.
+
+## Togliere qualcosa
+
+Prima metti la scelta a "no" (`./setup.sh --section NOME --ask`, o a mano in
+`~/.config/agents-pc-setup/scelte`), così il setup non la rimette; `update.sh` aggiorna solo quello che trova.
+Poi, su Ubuntu:
+
+| Cosa | Comando |
+|---|---|
+| zram, earlyoom, sysctl della memoria | `sudo apt purge earlyoom systemd-zram-generator && sudo rm /etc/systemd/zram-generator.conf /etc/sysctl.d/90-memory-pressure.conf /usr/local/bin/earlyoom-notify && sudo sysctl --system`, poi riavvia |
+| Tetto di memoria di Claude Code e memguard | togli le chiavi `env.CLAUDE_CODE_TOOL_MEMORY_*` e l'hook memguard da `~/.claude/settings.json` (o rimetti un `settings.json.bak-*`), `rm ~/.claude/hooks/memguard.sh`, togli il blocco `memguard` da `~/.codex/AGENTS.md` |
+| Cartelle private | togli l'hook da `~/.claude/settings.json`, `rm ~/.claude/hooks/private-dirs.py`, togli il blocco `private-dirs` da `~/.claude/CLAUDE.md` |
+| tmux all'avvio | togli il blocco `tmux autostart` dal `~/.bashrc`; `systemctl --user disable tmux-ufficio.service`; `rm ~/.config/autostart/tmux-ufficio-terminal.desktop` |
+| ssh solo a chiave | `sudo rm /etc/ssh/sshd_config.d/05-agents-pc-setup.conf && sudo systemctl reload ssh` |
+| Protezioni dell'accesso remoto, niente sospensione | i comandi in testa a `tools/remote-protections.sh` (ROLLBACK) |
+| Client Twingate / Tailscale | `sudo apt purge twingate` / `sudo apt purge tailscale && sudo rm -f /etc/systemd/system/tailscale-down-at-boot.service` |
+| Connector Twingate | `docker rm -f twingate-<nome>` e `systemctl --user disable --now twingate-connector-watchdog.timer` |
+| Icone dei PC remoti | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` |
+| Claude Code | `rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude` |
+| Codex, Copilot CLI, Functions Core Tools | `npm uninstall -g @openai/codex` · `@github/copilot` · `azure-functions-core-tools` |
+| Sandbox di agy | `sudo rm /etc/sysctl.d/60-agy-userns.conf && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1` |
+| Uno strumento `agents-*` | il suo README; codex-autoresume: `systemctl --user disable --now codex-autoresume.service`; poi la cartella del repository |
+| Programmi apt | `sudo apt purge <pacchetto>`: `docker-ce`, `code`, `postgresql-client`, `pgadmin4-desktop`, `azure-cli`, `kubectl`, `microsoft-edge-stable`, `google-chrome-stable`, `libreoffice*`, `vlc`, `copyq`, `timeshift`, `remmina` |
+| App Flathub | `flatpak uninstall com.discordapp.Discord` (Bruno: `com.usebruno.Bruno`, Postman: `com.getpostman.Postman`, OnlyOffice: `org.onlyoffice.desktopeditors`) |
+| Desktop XFCE | `sudo apt purge xfce4 xfce4-goodies` (solo se non è il desktop della tua distribuzione); il pannello di prima è in `~/.config/xfce4/backup-pannello-*` |
+
+Sul Mac: `brew uninstall <formula>` o `brew uninstall --cask <app>`; la sessione tmux all'accesso:
+`launchctl bootout gui/$(id -u)/com.agents-pc-setup.tmux-ufficio` e il file in `~/Library/LaunchAgents`;
+ssh solo a chiave: `sudo rm /etc/ssh/sshd_config.d/100-agents-pc-setup.conf`.

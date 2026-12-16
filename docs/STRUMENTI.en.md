@@ -50,3 +50,46 @@ On Ubuntu the sections outside the profile are extras: asked with the answer no.
 
 The private tools are cloned with the GitHub login of someone who can read them (`gh auth login`, then
 `gh repo clone andrea-barbato/<name>`), next to `agents-pc-setup`, and installed with their `install.sh`.
+
+## Changing profile or choices
+
+Running the setup again, the new answers replace the old ones:
+
+- **profile**: `./setup.sh --profile entrambi` (or `remoto`, `postazione`). The setup asks again, with the
+  defaults of the new profile, the answers that came from the old one (sections `protections` and
+  `agents`, tmux session at boot); the other questions of the new profile come by themselves. The role
+  changes with `--role pc|server`;
+- **one choice**: `./setup.sh --ask` (asks everything, the previous answer is the default) or
+  `./setup.sh --section NAME --ask`.
+
+**The setup never uninstalls anything.** When an answer goes from yes to no, it only stops installing that
+thing and points you here.
+
+## Removing something
+
+First set the choice to "no" (`./setup.sh --section NAME --ask`, or by hand in
+`~/.config/agents-pc-setup/scelte`), so the setup does not put it back; `update.sh` updates only what it
+finds. Then, on Ubuntu:
+
+| What | Command |
+|---|---|
+| zram, earlyoom, memory sysctls | `sudo apt purge earlyoom systemd-zram-generator && sudo rm /etc/systemd/zram-generator.conf /etc/sysctl.d/90-memory-pressure.conf /usr/local/bin/earlyoom-notify && sudo sysctl --system`, then reboot |
+| Claude Code memory cap and memguard | remove the `env.CLAUDE_CODE_TOOL_MEMORY_*` keys and the memguard hook from `~/.claude/settings.json` (or put back a `settings.json.bak-*`), `rm ~/.claude/hooks/memguard.sh`, remove the `memguard` block from `~/.codex/AGENTS.md` |
+| Private folders | remove the hook from `~/.claude/settings.json`, `rm ~/.claude/hooks/private-dirs.py`, remove the `private-dirs` block from `~/.claude/CLAUDE.md` |
+| tmux at boot | remove the `tmux autostart` block from `~/.bashrc`; `systemctl --user disable tmux-ufficio.service`; `rm ~/.config/autostart/tmux-ufficio-terminal.desktop` |
+| Key-only ssh | `sudo rm /etc/ssh/sshd_config.d/05-agents-pc-setup.conf && sudo systemctl reload ssh` |
+| Remote access protections, no sleep | the commands at the top of `tools/remote-protections.sh` (ROLLBACK) |
+| Twingate / Tailscale client | `sudo apt purge twingate` / `sudo apt purge tailscale && sudo rm -f /etc/systemd/system/tailscale-down-at-boot.service` |
+| Twingate connector | `docker rm -f twingate-<name>` and `systemctl --user disable --now twingate-connector-watchdog.timer` |
+| Remote PC icons | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` |
+| Claude Code | `rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude` |
+| Codex, Copilot CLI, Functions Core Tools | `npm uninstall -g @openai/codex` · `@github/copilot` · `azure-functions-core-tools` |
+| agy sandbox | `sudo rm /etc/sysctl.d/60-agy-userns.conf && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1` |
+| An `agents-*` tool | its README; codex-autoresume: `systemctl --user disable --now codex-autoresume.service`; then the repository folder |
+| apt programs | `sudo apt purge <package>`: `docker-ce`, `code`, `postgresql-client`, `pgadmin4-desktop`, `azure-cli`, `kubectl`, `microsoft-edge-stable`, `google-chrome-stable`, `libreoffice*`, `vlc`, `copyq`, `timeshift`, `remmina` |
+| Flathub apps | `flatpak uninstall com.discordapp.Discord` (Bruno: `com.usebruno.Bruno`, Postman: `com.getpostman.Postman`, OnlyOffice: `org.onlyoffice.desktopeditors`) |
+| XFCE desktop | `sudo apt purge xfce4 xfce4-goodies` (only if it is not your distribution's desktop); the previous panel is in `~/.config/xfce4/backup-pannello-*` |
+
+On the Mac: `brew uninstall <formula>` or `brew uninstall --cask <app>`; the tmux session at login:
+`launchctl bootout gui/$(id -u)/com.agents-pc-setup.tmux-ufficio` and its file in `~/Library/LaunchAgents`;
+key-only ssh: `sudo rm /etc/ssh/sshd_config.d/100-agents-pc-setup.conf`.
