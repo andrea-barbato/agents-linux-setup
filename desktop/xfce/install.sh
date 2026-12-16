@@ -89,6 +89,7 @@ tema() {
 
 # scrive il pannello: lanciatori in ~/.config/xfce4/panel/launcher-N, configurazione in PANEL_XML
 scrivi_pannello() {
+    # launchers start at plugin-30: verify.sh recognises the panel by plugin-30, keep the number
     local riga c f n=30 ids="" plugins="" manca="" trovato candidati
     rm -rf "$XFCE_CONF/panel"/launcher-*
     mkdir -p "$XFCE_CONF/panel" "$(dirname "$PANEL_XML")"
