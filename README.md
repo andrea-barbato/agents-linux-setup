@@ -51,7 +51,7 @@ comandi da mandare a chi amministra il PC.
 | `browser` | pc | Google Chrome (repository di Google); Firefox `.deb` dal repository di Mozilla, o snap se lo hai tenuto |
 | `terminal` | pc, server | tmux: mouse, copia negli appunti, nome della chat sopra ogni pannello, salvataggio e ripristino, sessione all'accensione ([guida](docs/tmux.md)) |
 | `protections` | pc, server | zram + earlyoom + sysctl; tetto di memoria per sessione di Claude Code e hook che ferma i test pesanti; cartelle private a richiesta; driver NVIDIA se serve |
-| `remote-access` | pc, server | ssh solo a chiave, client Twingate, protezioni (mai uccisi per memoria, riavvio dopo un crash del kernel), niente sospensione con l'alimentatore a richiesta, connector Twingate in Docker a richiesta, Tailscale a richiesta; all'avvio parte solo quello che rende raggiungibile questo PC (ssh, connector, Tailscale se lo vuoi raggiungibile), il collegamento verso gli altri PC si accende quando apri un PC remoto; sul pc le icone per i PC remoti ([guida](docs/remote-pcs.md)) |
+| `remote-access` | pc, server | ssh solo a chiave, client Twingate, protezioni (mai uccisi per memoria, riavvio dopo un crash del kernel), niente sospensione con l'alimentatore a richiesta, connector Twingate in Docker a richiesta, Tailscale a richiesta; sul pc le icone per i PC remoti ([guida](docs/remote-pcs.md)) |
 | `agents` | pc, server | Claude Code, Codex, agy, Copilot CLI; chat di Claude Code mai cancellate, status line; a richiesta gli strumenti per agenti di GitHub (risposta predefinita: no). Alla fine del setup (e a ogni `update.sh`) `tools/agent-rules.sh` scrive due regole brevi per tutti gli agent in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`: script, comandi e file degli agent in inglese; sudo solo in una finestra tmux dove la password la scrivi tu |
 | `programs` | pc, server | sviluppo (Docker, Node con nvm, Python, psql, VS Code), Azure e Kubernetes, ufficio e media, Discord, Bruno o Postman |
 | `remote-desktop` | server | XFCE minimo + Chrome su VNC (solo 127.0.0.1, con tunnel ssh), comando `remote-desktop on/off/status`, skill per gli agent |
@@ -65,6 +65,9 @@ con Node di nvm (Codex, Copilot CLI, Azure Functions Core Tools).
 
 ### Accesso remoto: Tailscale e PC remoti
 
+- **All'avvio** parte solo quello che rende raggiungibile questo PC: ssh, il connector Twingate (con
+  Docker) e Tailscale se scegli di tenerlo raggiungibile. Il collegamento verso gli altri PC (client
+  Twingate, Tailscale altrimenti) si accende quando apri un PC remoto, e l'accesso, se serve, arriva lì.
 - **Tailscale** (a richiesta, risposta predefinita no): un'alternativa a Twingate, comoda tra i tuoi PC.
   Lo installi su tutti e due, fai l'accesso con `./login.sh tailscale` e si trovano per nome: niente
   porte aperte sul router, funziona anche senza IP pubblico.
