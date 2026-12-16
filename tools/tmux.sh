@@ -28,12 +28,14 @@
 #   3. rm ~/.config/autostart/tmux-ufficio-terminal.desktop
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 # (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
 set -euo pipefail
 USER="${USER:-$(id -un)}"
+# macOS: Homebrew instead of apt, pbcopy instead of xclip, ~/.zshrc, launchd instead of systemd
+OS="$(uname -s)"
 
 uso() {
     if [ "$LINGUA" = it ]; then
@@ -75,7 +77,10 @@ has_sudo() { [ "${SUDO_OK:-}" != 0 ] && { sudo -n true 2>/dev/null || id -nG | g
 missing=()
 for p in tmux git python3; do command -v "$p" >/dev/null 2>&1 || missing+=("$p"); done
 if [ ${#missing[@]} -gt 0 ]; then
-    if has_sudo; then
+    if [ "$OS" = Darwin ]; then
+        command -v brew >/dev/null 2>&1 || { echo "❌ $(t "Homebrew is missing (https://brew.sh): run mac/setup.sh first." "Manca Homebrew (https://brew.sh): lancia prima mac/setup.sh.")"; exit 1; }
+        brew install tmux git
+    elif has_sudo; then
         sudo apt-get update -q
         sudo apt-get install -y -q tmux git python3
     else
@@ -83,7 +88,7 @@ if [ ${#missing[@]} -gt 0 ]; then
         exit 1
     fi
 fi
-command -v xclip >/dev/null 2>&1 || echo "ℹ️ $(t "Without xclip, copying with the mouse goes to the terminal you are connected from (OSC 52), not to the clipboard of this PC." "Senza xclip la copia col mouse va al terminale da cui sei collegato (OSC 52), non agli appunti di questo PC.")"
+[ "$OS" = Darwin ] || command -v xclip >/dev/null 2>&1 || echo "ℹ️ $(t "Without xclip, copying with the mouse goes to the terminal you are connected from (OSC 52), not to the clipboard of this PC." "Senza xclip la copia col mouse va al terminale da cui sei collegato (OSC 52), non agli appunti di questo PC.")"
 
 echo "🔌 $(t "Plugins: tpm, tmux-resurrect (save/restore), tmux-continuum (automatic)..." "Plugin: tpm, tmux-resurrect (salva/ripristina), tmux-continuum (in automatico)...")"
 mkdir -p "$HOME/.tmux/plugins"
@@ -141,7 +146,11 @@ if cols:
     lines = [lines[0][max(0, min(m - x0, ind(lines[0]))):]] + [l[m:] for l in lines[1:]]
 sys.stdout.write("\n".join(lines))
 ' "$@" > "$tmp" 2>/dev/null || cat > "$tmp"
-if ! command -v xclip >/dev/null 2>&1; then
+if [ "$(uname -s)" = Darwin ]; then
+    # macOS: the clipboard is pbcopy, paste with Cmd+V
+    pbcopy < "$tmp"
+    tmux display-message "@MSG_COPIED_MAC@" 2>/dev/null
+elif ! command -v xclip >/dev/null 2>&1; then
     # PC senza schermo (server): la copia va solo al terminale da cui sei collegato (OSC 52, sotto)
     tmux display-message "@MSG_REMOTE@" 2>/dev/null
 elif xhost >/dev/null 2>&1; then
@@ -160,11 +169,13 @@ EOF
 msg_remote="$(t "📋 Copied to the clipboard of the PC you are connected from: paste with Ctrl+V" \
                 "📋 Copiato negli appunti del PC da cui sei collegato: incolla con Ctrl+V")"
 msg_copied="$(t "📋 Copied: paste with Ctrl+Shift+V" "📋 Copiato: incolla con Ctrl+Shift+V")"
+msg_copied_mac="$(t "📋 Copied: paste with Cmd+V" "📋 Copiato: incolla con Cmd+V")"
 msg_tmux_only="$(t "⚠️ Copied only in tmux (Ctrl+b ]): the PC screen cannot be reached" \
                    "⚠️ Copiato solo in tmux (Ctrl+b ]): lo schermo del PC non e' raggiungibile")"
 copy_script="$(cat "$COPY_HELPER")"
 copy_script="${copy_script//@MSG_REMOTE@/"$msg_remote"}"
 copy_script="${copy_script//@MSG_COPIED@/"$msg_copied"}"
+copy_script="${copy_script//@MSG_COPIED_MAC@/"$msg_copied_mac"}"
 copy_script="${copy_script//@MSG_TMUX_ONLY@/"$msg_tmux_only"}"
 printf '%s\n' "$copy_script" > "$COPY_HELPER"
 chmod 755 "$COPY_HELPER"
@@ -176,7 +187,7 @@ cat <<'EOT' > "$TMP_CONF"
 # Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo (la copia di prima resta accanto).
 set -g mouse on
 # terminale a 256 colori: con il "screen" predefinito il ~/.bashrc di Ubuntu non colora il prompt
-set -g default-terminal "tmux-256color"
+set -g default-terminal "@DEFAULT_TERMINAL@"
 # colori a 24 bit (Claude Code, Codex) se il terminale li ha
 set -as terminal-features ",xterm-256color:RGB"
 # spazio per il nome della sessione nella barra: "[ufficio-2]" non viene tagliato
@@ -220,6 +231,10 @@ set -g @continuum-save-interval '15'
 # deve restare l'ultima riga
 run '~/.tmux/plugins/tpm/tpm'
 EOT
+# macOS's own ncurses has no tmux-256color: programs in the panes would not know the terminal
+conf="$(cat "$TMP_CONF")"
+if [ "$OS" = Darwin ]; then conf="${conf//@DEFAULT_TERMINAL@/screen-256color}"; else conf="${conf//@DEFAULT_TERMINAL@/tmux-256color}"; fi
+printf '%s\n' "$conf" > "$TMP_CONF"
 if [ -f "$HOME/.tmux.conf" ] && cmp -s "$TMP_CONF" "$HOME/.tmux.conf"; then
     echo "✅ ~/.tmux.conf $(t "already up to date." "gia' aggiornato.")"
     rm -f "$TMP_CONF"
@@ -299,12 +314,17 @@ if [ -n "$free" ]; then
 fi
 exec tmux new-session -t "=$S" -s "$S-$n" \; set-option destroy-unattached on \; new-window
 EOF
-sed -i "s/@SESSION@/$TMUX_SESSION/" "$OPEN_HELPER"
+# no "sed -i": on macOS it wants an argument more
+helper="$(cat "$OPEN_HELPER")"
+printf '%s\n' "${helper//@SESSION@/$TMUX_SESSION}" > "$OPEN_HELPER"
 chmod 755 "$OPEN_HELPER"
 echo "✅ $OPEN_HELPER"
 
 echo "⌨️ 1. $(t "Automatic start of tmux when a terminal opens..." "Avvio automatico di tmux all'apertura del terminale...")"
-touch "$HOME/.bashrc"
+# macOS: zsh (its default shell) reads ~/.zshrc; on Linux ~/.bashrc, whose block also refreshes DISPLAY/XAUTHORITY
+if [ "$OS" = Darwin ]; then RC="$HOME/.zshrc"; else RC="$HOME/.bashrc"; fi
+RC_NAME="~/${RC##*/}"
+touch "$RC"
 BASHRC_BLOCK="# >>> tmux autostart >>>
 # Ogni terminale interattivo (anche ogni ssh) apre la sessione tmux: il primo si aggancia, gli altri
 # ricevono una vista propria (agents-linux-setup/tools/tmux.sh)
@@ -330,31 +350,82 @@ if [[ -n \"\$PS1\" ]] && [[ -n \"\$TMUX\" ]]; then
     fi
 fi
 # <<< tmux autostart <<<"
-if BLOCK="$BASHRC_BLOCK" python3 -c 'import os, sys; sys.exit(os.environ["BLOCK"] not in open(sys.argv[1]).read())' "$HOME/.bashrc"; then
-    echo "✅ $(t "Automatic start already up to date in ~/.bashrc." "Avvio automatico gia' aggiornato nel ~/.bashrc.")"
-elif grep -Fq "# >>> tmux autostart >>>" "$HOME/.bashrc"; then
+if [ "$RC" = "$HOME/.zshrc" ]; then
+    BASHRC_BLOCK="# >>> tmux autostart >>>
+# Every ssh login opens the tmux session: the first one attaches, the others get a view of their own
+# (agents-pc-setup/tools/tmux.sh). Only over ssh: from a local terminal of this Mac you ssh to the other
+# PCs, and their tmux would end up inside this one. Locally: tmux-$TMUX_SESSION
+if [[ -o interactive ]] && [[ -z \"\$TMUX\" ]] && [[ -n \"\$SSH_CONNECTION\" ]]; then
+    \"\$HOME/.local/bin/tmux-$TMUX_SESSION\"
+fi
+# <<< tmux autostart <<<"
+fi
+if BLOCK="$BASHRC_BLOCK" python3 -c 'import os, sys; sys.exit(os.environ["BLOCK"] not in open(sys.argv[1]).read())' "$RC"; then
+    echo "✅ $(t "Automatic start already up to date in $RC_NAME." "Avvio automatico gia' aggiornato nel $RC_NAME.")"
+elif grep -Fq "# >>> tmux autostart >>>" "$RC"; then
     # versione precedente del blocco: la sostituisco con quella nuova
-    cp "$HOME/.bashrc" "$HOME/.bashrc.bak-$(date +%Y%m%d-%H%M%S)"
-    BLOCK="$BASHRC_BLOCK" python3 - "$HOME/.bashrc" <<'PY'
+    cp "$RC" "$RC.bak-$(date +%Y%m%d-%H%M%S)"
+    BLOCK="$BASHRC_BLOCK" python3 - "$RC" <<'PY'
 import os, re, sys
 path = sys.argv[1]
 s = open(path).read()
 s = re.sub(r"# >>> tmux autostart >>>\n.*?# <<< tmux autostart <<<\n?", lambda _: os.environ["BLOCK"] + "\n", s, count=1, flags=re.S)
 open(path, "w").write(s)
 PY
-    echo "✅ $(t "Automatic start updated in ~/.bashrc (previous copy in ~/.bashrc.bak-*)." "Avvio automatico aggiornato nel ~/.bashrc (copia di prima in ~/.bashrc.bak-*).")"
-elif grep -Eq '^[^#]*tmux +(attach|new)' "$HOME/.bashrc"; then
-    echo "⚠️ $(t "~/.bashrc has a tmux start written by hand: leaving it alone." "Nel ~/.bashrc c'e' un avvio di tmux scritto a mano: non lo tocco.")"
+    echo "✅ $(t "Automatic start updated in $RC_NAME (previous copy in $RC_NAME.bak-*)." "Avvio automatico aggiornato nel $RC_NAME (copia di prima in $RC_NAME.bak-*).")"
+elif grep -Eq '^[^#]*tmux +(attach|new)' "$RC"; then
+    echo "⚠️ $(t "$RC_NAME has a tmux start written by hand: leaving it alone." "Nel $RC_NAME c'e' un avvio di tmux scritto a mano: non lo tocco.")"
     echo "   $(t "Replace it with: \"\$HOME/.local/bin/tmux-$TMUX_SESSION\" and run this script again." "Sostituiscilo con: \"\$HOME/.local/bin/tmux-$TMUX_SESSION\" e rilancia questo script.")"
 else
     echo "   $(t "Every new terminal opens the tmux session \"$TMUX_SESSION\": the first one attaches, the others" "Ogni nuovo terminale apre la sessione tmux \"$TMUX_SESSION\": il primo si aggancia, gli altri")"
     echo "   $(t "get a view of their own. Closing the window keeps the session alive." "ricevono una vista propria. Chiudendo la finestra la sessione resta viva.")"
-    if ask_yes "$(t "Install the automatic start in ~/.bashrc?" "Installare l'avvio automatico nel ~/.bashrc?")"; then
-        printf '\n%s\n' "$BASHRC_BLOCK" >> "$HOME/.bashrc"
-        echo "✅ $(t "Automatic start added to ~/.bashrc: it applies from the next terminal." "Avvio automatico aggiunto al ~/.bashrc: vale dal prossimo terminale.")"
+    if ask_yes "$(t "Install the automatic start in $RC_NAME?" "Installare l'avvio automatico nel $RC_NAME?")"; then
+        printf '\n%s\n' "$BASHRC_BLOCK" >> "$RC"
+        echo "✅ $(t "Automatic start added to $RC_NAME: it applies from the next terminal." "Avvio automatico aggiunto al $RC_NAME: vale dal prossimo terminale.")"
     else
         echo "ℹ️ $(t "Automatic start not installed." "Avvio automatico non installato.")"
     fi
+fi
+
+if [ "$OS" = Darwin ]; then
+    echo "🚀 2. $(t "tmux session at login (launchd)..." "Sessione tmux all'accesso (launchd)...")"
+    LABEL="com.agents-pc-setup.tmux-$TMUX_SESSION"
+    PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+    TMUX_BIN="$(command -v tmux)"
+    if [ -f "$PLIST" ] || ask_yes "$(t "Start the session \"$TMUX_SESSION\" at login?" "Avviare la sessione \"$TMUX_SESSION\" all'accesso?")"; then
+        mkdir -p "$(dirname "$PLIST")"
+        TMP_PLIST="$(mktemp)"
+        cat > "$TMP_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Written by agents-pc-setup/tools/tmux.sh: run it again to update it. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string><string>-c</string>
+        <string>$TMUX_BIN has-session -t =$TMUX_SESSION 2&gt;/dev/null || $TMUX_BIN new-session -d -s $TMUX_SESSION -x 200 -y 50</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict><key>PATH</key><string>$(dirname "$TMUX_BIN"):$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+    <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+EOF
+        if [ -f "$PLIST" ] && cmp -s "$TMP_PLIST" "$PLIST"; then rm -f "$TMP_PLIST"; else mv "$TMP_PLIST" "$PLIST"; echo "✅ $PLIST $(t written. scritto.)"; fi
+        launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+        if launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; then
+            echo "✅ $(t "The session starts at every login." "La sessione parte a ogni accesso.")"
+        else
+            echo "ℹ️ $(t "The session starts from the next login." "La sessione parte dal prossimo accesso.")"
+        fi
+        echo "ℹ️ $(t "On a Mac the session starts at login: for a Mac reached from remote after a restart, turn on automatic login (System Settings > Users & Groups; not possible with FileVault on)." "Su Mac la sessione parte all'accesso: per un Mac da raggiungere da remoto dopo un riavvio, attiva l'accesso automatico (Impostazioni di Sistema > Utenti e gruppi; non si puo' con FileVault attivo).")"
+    else
+        echo "ℹ️ $(t "Start at login not installed." "Avvio all'accesso non installato.")"
+    fi
+    echo "✅ $(t "tmux installed and configured." "tmux installato e configurato.")"
+    exit 0
 fi
 
 echo "🚀 2. $(t "tmux session when the PC starts, and back up if it dies..." "Sessione tmux all'accensione del PC, e di nuovo in piedi se cade...")"

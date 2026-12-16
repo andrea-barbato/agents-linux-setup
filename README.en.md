@@ -1,4 +1,4 @@
-# agents-linux-setup
+# agents-pc-setup
 
 [Italiano](README.md) · English
 
@@ -15,8 +15,8 @@ in a separate private layer (see [below](#private-layer)).
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git
-cd agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-pc-setup.git
+cd agents-pc-setup && ./setup.sh
 ```
 
 At the end: a summary, things to do by hand (reboot, log in again), guided sign-ins (`./login.sh`) and,
@@ -24,6 +24,21 @@ if there is one, the private layer. Check at any time: `./verify.sh`. Updates: `
 
 All the steps, in the right order (BIOS, installation, sign-ins, Twingate, check), are in the
 **[guide](docs/GUIDA.en.md)**.
+
+## Mac
+
+macOS has its own setup, `mac/setup.sh`, with three profiles: **remoto** (the Mac works and you reach it
+from the other PCs: tmux, agents with the global rules, key-only ssh, no sleep on the charger, personal
+tools), **postazione** (from the Mac you open the other PCs: ssh key, WireGuard/Tailscale/Twingate, kitty)
+and **entrambi** (both).
+
+```bash
+xcode-select --install          # only if git is not there yet
+git clone https://github.com/andrea-barbato/agents-pc-setup.git
+cd agents-pc-setup && ./mac/setup.sh --profile entrambi
+```
+
+It installs Homebrew if missing, asks the language and saves the answers in `~/.config/agents-pc-setup/scelte`.
 
 ## Language
 
