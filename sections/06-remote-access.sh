@@ -366,12 +366,15 @@ strada_per_entrare() {
             ok "Router VPN: reserve the address ${ip:-?} for this PC in the router" "VPN del router: nel router prenota l'indirizzo ${ip:-?} per questo PC"
             da_fare "Router: always give ${ip:-?} to $(hostname -s) (FRITZ!Box: Home Network > Network > edit the device > always assign this IPv4 address)" \
                     "Router: dai sempre ${ip:-?} a $(hostname -s) (FRITZ!Box: Rete domestica > Rete > modifica il dispositivo > assegna sempre lo stesso indirizzo IPv4)" ;;
+        # the answer here is the more recent intent: it overrides an older "no" to the connector
         twingate)
-            [ -n "$(scelta accesso.connector)" ] || salva_scelta accesso.connector si ;;
+            salva_scelta accesso.connector si ;;
         tailscale)
-            [ -n "$(scelta accesso.tailscale)" ] || salva_scelta accesso.tailscale si
-            [ -n "$(scelta accesso.tailscale-raggiungibile)" ] || salva_scelta accesso.tailscale-raggiungibile si ;;
+            salva_scelta accesso.tailscale si
+            salva_scelta accesso.tailscale-raggiungibile si ;;
     esac
+    # another way in: no connector to prepare (an existing one is not removed)
+    case "$RISPOSTA" in router|nessuna) [ "$(scelta accesso.connector)" != si ] || salva_scelta accesso.connector no ;; esac
 }
 
 # ---------- profilo postazione: entrare negli altri PC ----------
