@@ -79,7 +79,7 @@ tmux, with the forwarded ports picked from a menu. Guide: [remote-pcs.en.md](rem
 | `sections/05-protections.sh` | Running out of memory (zram, earlyoom, sysctl), safeguards for the agents, private folders, NVIDIA driver. |
 | `sections/06-remote-access.sh` | Key-only ssh, Twingate client, safeguards, no suspend, connector, Tailscale, Remmina and remote PCs (pc). |
 | `sections/07-agents.sh` | Claude Code, Codex, agy, Copilot CLI, Claude Code settings, personal tools. |
-| `sections/08-programs.sh` | Development, Azure and Kubernetes, office and media, Discord, API clients. |
+| `sections/08-programs.sh` | Development, PostgreSQL, Azure and Kubernetes, office and media, Discord, API clients: one question per group and a list to tick (`programmi.<group>.<item>` in the choices). |
 | `sections/09-remote-desktop.sh` | (server) lightweight desktop over VNC, off until needed, and the skill for the agents. |
 | `login.sh` | Guided sign-ins (GitHub, git, ssh, agents, Twingate, Tailscale, bridge, ...); `--list` only shows the status. |
 | `verify.sh` | Read-only check, section by section (✅ ⚠️ ❌); `./verify.sh remote-access` only that one. |
@@ -114,8 +114,8 @@ graphics and Wi-Fi". Debian and LMDE are not supported (the script stops and say
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
-cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 `setup.sh` asks for the language (English / Italiano), then shows "Before you start": the supported

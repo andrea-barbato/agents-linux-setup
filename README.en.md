@@ -15,8 +15,8 @@ in a separate private layer (see [below](#private-layer)).
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
-cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 At the end: a summary, things to do by hand (reboot, log in again), guided sign-ins (`./login.sh`) and,
@@ -48,12 +48,12 @@ directory and prints, all together, the commands to send to whoever administers 
 |---|---|---|
 | `base` | pc, server | updates (stays on the same release), git, curl, jq, build-essential, tmux, btop, ..., snap removed if you want (Firefox moves to the Mozilla .deb with its profile) and blocked in apt, GitHub CLI from GitHub's repository, HWE kernel on request |
 | `desktop` | pc | XFCE alongside the existing desktop (on Xubuntu and Mint XFCE only what's missing), Ubuntu-style panel and theme with a copy of the previous one, `~/.xsessionrc` for X11 sessions after GNOME |
-| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository, or snap if you kept it |
+| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository, or snap if you kept it; Microsoft Edge on request (default: no) |
 | `terminal` | pc, server | tmux: mouse, copy to the clipboard, chat name above each pane, save and restore, session at boot ([guide](docs/tmux.en.md)) |
-| `protections` | pc, server | zram + earlyoom + sysctl; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
+| `protections` | pc, server | zram (as big as the RAM, at most 8 GB) + earlyoom + sysctl, swap on HDD removed; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
 | `remote-access` | pc, server | key-only ssh, Twingate client, safeguards (never killed for lack of memory, reboot after a kernel crash), no suspend on AC power on request, Twingate connector in Docker on request, Tailscale on request; on the pc, icons for remote PCs ([guide](docs/remote-pcs.en.md)) |
 | `agents` | pc, server | Claude Code, Codex, agy, Copilot CLI; Claude Code chats never deleted, status line; on request, the agent tools from GitHub (default answer: no). At the end of setup (and on every `update.sh`) `tools/agent-rules.sh` writes three short rules for all agents into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`: scripts, commands and agent files in English; sudo only in a tmux window where you type the password; every pull request an agent opens ends with its provenance (toolchain, model and effort, PC, date, chat and the command to resume it; on public repos only toolchain, model, date, chat id and the resume command, without the path) |
-| `programs` | pc, server | development (Docker, Node with nvm, Python, psql, VS Code), Azure and Kubernetes, office and media, Discord, Bruno or Postman |
+| `programs` | pc, server | Node with nvm always; in groups, each with a list to tick: development (Docker, Python, VS Code), PostgreSQL (psql, pgAdmin), Azure and Kubernetes (Azure CLI, Functions Core Tools, kubectl), office and media (suite, VLC, CopyQ, Timeshift), Discord, Bruno or Postman. On a light PC (8 GB or less, or an HDD) VS Code and the Flathub apps start unticked |
 | `remote-desktop` | server | minimal XFCE + Chrome over VNC (127.0.0.1 only, with an ssh tunnel), `remote-desktop on/off/status` command, skill for the agents |
 
 Where the programs come from: from their makers' official repositories, with the key in
@@ -65,6 +65,9 @@ directory (Claude Code, agy); the official kitty, a pinned version checked with 
 
 ### Remote access: Tailscale and remote PCs
 
+- **At boot** only what makes this PC reachable starts: ssh, the Twingate connector (with Docker) and
+  Tailscale if you choose to keep it reachable. The way out to the other PCs (Twingate client,
+  Tailscale otherwise) turns on when you open a remote PC, and the login, if needed, comes then.
 - **Tailscale** (on request, default answer: no): an alternative to Twingate, handy between your own
   PCs. Install it on both, sign in with `./login.sh tailscale` and they find each other by name: no
   ports opened on the router, and it works without a public IP.

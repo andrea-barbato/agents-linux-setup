@@ -12,7 +12,8 @@
 #
 # Variabili che si possono cambiare dall'ambiente:
 #   GITHUB_OWNER           account GitHub degli strumenti personali (predefinito andrea-barbato)
-#   CODE_DIR               dove clonarli (predefinita ~/coding/<account>)
+#   CODE_DIR               where to clone them (default: the folder that holds agents-linux-setup;
+#                          ~/coding/<account> if it already exists)
 #   PERSONAL_TOOLS         un altro elenco di strumenti personali ("repo1 repo2")
 #   (i nomi di prima, GITHUB_PROPRIETARIO, CARTELLA_CODICE e STRUMENTI_PERSONALI_LISTA, valgono ancora)
 #   LINUX_SETUP_LANG       en o it, al posto della scelta salvata
@@ -29,7 +30,11 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup"
 SCELTE="$CONFIG_DIR/scelte"
 OS_RELEASE="${LINUX_SETUP_OS_RELEASE:-/etc/os-release}"
 GITHUB_PROPRIETARIO="${GITHUB_OWNER:-${GITHUB_PROPRIETARIO:-andrea-barbato}}"
-CARTELLA_CODICE="${CODE_DIR:-${CARTELLA_CODICE:-$HOME/coding/$GITHUB_PROPRIETARIO}}"
+# Default: next to agents-linux-setup, wherever it was cloned. PCs set up before keep ~/coding/<account>
+# if it is there.
+CARTELLA_CODICE_PREDEFINITA="$(dirname "$LINUX_SETUP_DIR")"
+[ -d "$HOME/coding/$GITHUB_PROPRIETARIO" ] && CARTELLA_CODICE_PREDEFINITA="$HOME/coding/$GITHUB_PROPRIETARIO"
+CARTELLA_CODICE="${CODE_DIR:-${CARTELLA_CODICE:-$CARTELLA_CODICE_PREDEFINITA}}"
 # gli strumenti per agenti della sezione agents (repository di GITHUB_OWNER); un altro elenco con
 # PERSONAL_TOOLS="nome1 nome2", dall'ambiente
 read -r -a STRUMENTI_PERSONALI <<< "${PERSONAL_TOOLS:-${STRUMENTI_PERSONALI_LISTA:-agents-telegram-discord-bridge agents-account-switcher agents-codex-autoresume agents-chat-port agents-chat-search}}"
@@ -259,6 +264,125 @@ chiedi_tra() {
         avviso "Not a valid answer: $r" "Risposta non valida: $r"
     done
 }
+
+# scelta_o KEY OLD_KEY — the saved choice of KEY, or else that of OLD_KEY (the group it came from
+# before the groups were split). Read only: verify.sh uses it too.
+scelta_o() {
+    local v
+    v="$(scelta "$1")"
+    [ -n "$v" ] || v="$(scelta "$2")"
+    echo "$v"
+}
+
+# A "light" PC: 8 GB of RAM or less, or the system on a spinning disk. There the heavy programs
+# (Edge, VS Code, the Flathub apps) start unticked.
+pc_leggero() {
+    local kb src
+    kb="$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)"
+    [ "${kb:-0}" -le $((8 * 1024 * 1024)) ] && return 0
+    src="$(findmnt -no SOURCE / 2>/dev/null | sed 's/\[.*//')"
+    [ -b "$src" ] && lsblk -nso TYPE,ROTA "$src" 2>/dev/null | awk '$1 == "disk" && $2 == 1 {f = 1} END {exit !f}'
+}
+
+# predef_voce OLD_KEY INSTALLED HEAVY DEFAULT — default answer (S|N) for one item of a list:
+# ticked if already installed; else what was answered for the old group (OLD_KEY, - if none);
+# else unticked if HEAVY=1 on a light PC; else DEFAULT.
+predef_voce() {
+    local old=""
+    [ "$2" = 1 ] && { echo S; return; }
+    [ "$1" != - ] && old="$(scelta "$1")"
+    case "$old" in si) echo S; return ;; no) echo N; return ;; esac
+    if [ "$3" = 1 ] && pc_leggero; then echo N; else echo "$4"; fi
+}
+
+# chiedi_lista KEY "title" "titolo" "item|label|etichetta|S|N" ... — a list to tick (whiptail; without it,
+# one yes/no question per item). Every item is saved as KEY.item=si|no; the ticked ones go in LISTA_SI.
+# Once every item is saved it is not asked again (only with --ask).
+LISTA_SI=()
+chiedi_lista() {
+    local chiave="$1" titolo spec item en it def manca=0 r out
+    local -a voci=() predef=() etichette=() args=()
+    titolo="$(t "$2" "$3")"
+    shift 3
+    LISTA_SI=()
+    for spec in "$@"; do
+        IFS='|' read -r item en it def <<< "$spec"
+        voci+=("$item"); etichette+=("$(t "$en" "$it")")
+        r="$(scelta "$chiave.$item")"
+        case "$r" in si) def=S ;; no) def=N ;; *) manca=1 ;; esac
+        predef+=("$def")
+    done
+    if [ "$manca" = 0 ] && [ "$CHIEDI_DI_NUOVO" != 1 ]; then
+        for r in "${!voci[@]}"; do [ "${predef[$r]}" = S ] && LISTA_SI+=("${voci[$r]}"); done
+        echo "   $titolo → ${LISTA_SI[*]:-$(t none nessuno)} ($(t "saved choice" "scelta salvata"))"
+        return 0
+    fi
+    if ! interattivo; then
+        for r in "${!voci[@]}"; do
+            [ "${predef[$r]}" = S ] && LISTA_SI+=("${voci[$r]}")
+            [ "$PREDEFINITE" = 1 ] && salva_scelta "$chiave.${voci[$r]}" "$(if [ "${predef[$r]}" = S ]; then echo si; else echo no; fi)"
+        done
+        return 0
+    fi
+    if ha whiptail && [ -t 2 ]; then
+        for r in "${!voci[@]}"; do
+            args+=("${voci[$r]}" "${etichette[$r]}" "$(if [ "${predef[$r]}" = S ]; then echo ON; else echo OFF; fi)")
+        done
+        # whiptail draws on stdout and answers on stderr: swapped, the answer is what we read.
+        # Cancel or Esc = nothing ticked.
+        out="$(whiptail --title "agents-linux-setup" --separate-output --checklist \
+            "$titolo"$'\n'"$(t "Space: tick/untick. Enter: confirm." "Spazio: spunta/togli. Invio: conferma.")" \
+            $((${#voci[@]} + 9)) 76 "${#voci[@]}" "${args[@]}" 3>&1 1>&2 2>&3)" || out=""
+        for r in "${!voci[@]}"; do
+            if grep -qxF -- "${voci[$r]}" <<< "$out"; then
+                LISTA_SI+=("${voci[$r]}"); salva_scelta "$chiave.${voci[$r]}" si
+            else
+                salva_scelta "$chiave.${voci[$r]}" no
+            fi
+        done
+        echo "   $titolo → ${LISTA_SI[*]:-$(t none nessuno)}"
+        return 0
+    fi
+    echo "❓ $titolo"
+    for r in "${!voci[@]}"; do
+        read -r -p "   ${etichette[$r]}? $(suggerimento_sn "${predef[$r]}") " out || out=""
+        if { [ -z "$out" ] && [ "${predef[$r]}" = S ]; } || { [ -n "$out" ] && risposta_si "$out"; }; then
+            LISTA_SI+=("${voci[$r]}"); salva_scelta "$chiave.${voci[$r]}" si
+        else
+            salva_scelta "$chiave.${voci[$r]}" no
+        fi
+    done
+}
+# presente01 NAME — 1 if NAME is a command or an installed package, else 0 (default of a list item)
+presente01() { if ha "$1" || installato "$1"; then echo 1; else echo 0; fi; }
+
+# Before the split: programmi.microsoft held Azure CLI, func, kubectl, Edge and pgAdmin, and
+# programmi.sviluppo also psql. Their answers carry over once to the new groups (programmi.cloud,
+# programmi.database, browser.edge), so a PC set up before is not asked those again.
+migra_scelte_programmi() {
+    local ms sv
+    ms="$(scelta programmi.microsoft)"
+    sv="$(scelta programmi.sviluppo)"
+    if [ -n "$ms" ] && [ -z "$(scelta programmi.cloud)" ]; then salva_scelta programmi.cloud "$ms"; fi
+    if [ -z "$(scelta programmi.database)" ]; then
+        if [ "$sv" = si ] || [ "$ms" = si ]; then
+            salva_scelta programmi.database si
+        elif [ "$sv" = no ] && [ "$ms" = no ]; then
+            salva_scelta programmi.database no
+        fi
+    fi
+    if [ -z "$(scelta browser.edge)" ]; then
+        if [ "$ms" = no ]; then
+            salva_scelta browser.edge no
+        elif [ "$ms" = si ] && installato microsoft-edge-stable; then
+            salva_scelta browser.edge si
+        fi
+    fi
+    return 0
+}
+
+# in_lista ITEM — was ITEM ticked in the last chiedi_lista?
+in_lista() { [[ " ${LISTA_SI[*]} " == *" $1 "* ]]; }
 
 # domanda di un momento, non salvata: conferma "question" "domanda" S|N
 conferma() {

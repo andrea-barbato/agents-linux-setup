@@ -50,12 +50,22 @@ EOF
     fi
 }
 
-# strumento COMANDO ETICHETTA COMANDO_VERSIONE... — ✅ con la versione o ❌
+# strumento COMANDO ETICHETTA COMANDO_VERSIONE... — ✅ con la versione, ⚠️ se non risponde, o ❌
+# The version command gets a time limit: a broken install (e.g. func stuck on its "first-time setup")
+# must give ⚠️, not ✅, and must not hold up the whole check.
+STRUMENTO_TIMEOUT=30
 strumento() {
-    local bin="$1" etichetta="$2" v
+    local bin="$1" etichetta="$2" v rc
     shift 2
     if ha "$bin"; then
-        v="$("$@" 2>/dev/null | head -n 1)"
+        v="$(timeout "$STRUMENTO_TIMEOUT" "$@" 2>/dev/null </dev/null)"
+        rc=$?
+        if [ "$rc" -eq 124 ]; then
+            v_warn "$etichetta: installed, but '$*' did not answer within ${STRUMENTO_TIMEOUT}s (reinstall it)" \
+                   "$etichetta: installato, ma '$*' non risponde entro ${STRUMENTO_TIMEOUT}s (va reinstallato)"
+            return 0
+        fi
+        v="$(printf '%s\n' "$v" | head -n 1)"
         v_ok "$etichetta: ${v:-$(t installed installato)}"
     else
         v_ko "$etichetta: not found" "$etichetta: non trovato"
@@ -158,8 +168,11 @@ v_desktop() {
     else
         v_warn "~/.xsessionrc without the agents-linux-setup block" "~/.xsessionrc senza il blocco di agents-linux-setup"
     fi
-    # installa.sh: il nome di prima, nei pannelli applicati dalle versioni precedenti
-    if grep -qsE 'agents-linux-setup/desktop/xfce/installa?\.sh' "$xml"; then
+    # installa.sh: il nome di prima, nei pannelli applicati dalle versioni precedenti.
+    # xfconfd rewrites the XML (and drops that comment) as soon as the panel saves a setting, so also
+    # recognise the launchers install.sh numbers from plugin-30: they survive the rewrite.
+    if grep -qsE 'agents-linux-setup/desktop/xfce/installa?\.sh' "$xml" \
+        || grep -qsF '<property name="plugin-30" type="string" value="launcher">' "$xml"; then
         v_ok "agents-linux-setup XFCE panel" "pannello XFCE di agents-linux-setup"
     elif [ -f "$HOME/.config/autostart/agents-linux-setup-pannello-xfce.desktop" ]; then
         v_info "XFCE panel: applied at the next XFCE login" "pannello XFCE: si applica al prossimo accesso a XFCE"
@@ -183,6 +196,10 @@ v_browser() {
         v_ok "Firefox .deb: $(dpkg-query -W -f='${Version}' firefox)"
     else
         v_ko "Firefox not installed" "Firefox non installato"
+    fi
+    # Edge: before it came with the "microsoft" group of the programs
+    if [ "$ARCH" = amd64 ] && [ "$(scelta_o browser.edge programmi.microsoft)" = si ]; then
+        strumento microsoft-edge "Microsoft Edge" microsoft-edge --version
     fi
 }
 
@@ -230,6 +247,19 @@ v_protections() {
     else
         v_ko "zram off" "zram non attiva"
     fi
+    # swap on a spinning disk: tools/system-memory.sh turns it off (unless hibernation or KEEP_DISK_SWAP=1)
+    local sw src hdd="" cap ram_gb
+    while IFS= read -r sw; do
+        case "$sw" in /dev/zram*|"") continue ;; esac
+        src="$sw"
+        [ -f "$sw" ] && src="$(findmnt -no SOURCE -T "$sw" 2>/dev/null | sed 's/\[.*//')"
+        if [ -b "$src" ] && lsblk -nso TYPE,ROTA "$src" 2>/dev/null | awk '$1 == "disk" && $2 == 1 {f = 1} END {exit !f}'; then
+            hdd="$hdd $sw"
+        fi
+    done < <(swapon --show=NAME --noheadings 2>/dev/null || true)
+    if [ -n "$hdd" ]; then
+        v_warn "swap on HDD:$hdd (tools/system-memory.sh turns it off)" "swap su HDD:$hdd (tools/system-memory.sh la spegne)"
+    fi
     if systemctl is-active --quiet earlyoom 2>/dev/null; then
         v_ok "earlyoom $(t running attivo) ($(grep -oE -- '--prefer [^ ]+' /etc/default/earlyoom 2>/dev/null | head -1 | cut -c1-40)...)"
     else
@@ -238,7 +268,14 @@ v_protections() {
     [ -f /etc/sysctl.d/90-memory-pressure.conf ] && v_ok "memory sysctls (swappiness $(sysctl -n vm.swappiness))" "sysctl della memoria (swappiness $(sysctl -n vm.swappiness))" \
         || v_warn "memory sysctls not configured" "sysctl della memoria non configurati"
     if [ -f "$s" ] && jq -e '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s" >/dev/null 2>&1; then
-        v_ok "Claude Code: $(t "cap per session" "tetto per sessione") $(jq -r '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s")"
+        cap="$(jq -r '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s")"
+        ram_gb=$(( ($(awk '/^MemTotal:/{print $2}' /proc/meminfo) + 1048575) / 1048576 ))
+        if [[ "$cap" =~ ^([0-9]+)G$ ]] && [ "${BASH_REMATCH[1]}" -ge "$ram_gb" ]; then
+            v_warn "Claude Code: cap per session $cap, not below the RAM (${ram_gb} GB): it never triggers (tools/agent-memory.sh)" \
+                   "Claude Code: tetto per sessione $cap, non sotto la RAM (${ram_gb} GB): non scatta mai (tools/agent-memory.sh)"
+        else
+            v_ok "Claude Code: $(t "cap per session" "tetto per sessione") $cap"
+        fi
     elif [ "$(scelta protezioni.agenti)" = no ]; then
         v_info "memory defenses for the agents not chosen" "difese di memoria per gli agent non scelte"
     else
@@ -290,11 +327,18 @@ v_remote_access() {
     else
         v_info "ssh server not installed" "server ssh non installato"
     fi
+    # the client is the way OUT: off at boot, a Remote PCs icon turns it on (twingate start)
     if ha twingate; then
         if [ "$(twingate status 2>/dev/null)" = online ]; then
             v_ok "Twingate connected" "Twingate collegato"
+        elif ! grep -qs . /etc/twingate/network.conf; then
+            v_warn "Twingate: network not set up (./login.sh twingate)" "Twingate: rete non configurata (./login.sh twingate)"
+        elif [ "$(cat /etc/twingate/autostart.conf 2>/dev/null)" = 1 ]; then
+            v_warn "Twingate client connects at boot, it is only needed to reach the other PCs (./setup.sh --section remote-access)" \
+                   "il client Twingate si collega all'avvio, serve solo per raggiungere gli altri PC (./setup.sh --section remote-access)"
         else
-            v_warn "Twingate: $(twingate status 2>/dev/null || echo '?') (./login.sh twingate)"
+            v_ok "Twingate client ready: it connects when you open a remote PC" \
+                 "client Twingate pronto: si collega quando apri un PC remoto"
         fi
     else
         v_info "Twingate client not installed" "client Twingate non installato"
@@ -303,6 +347,9 @@ v_remote_access() {
     if ha tailscale; then
         if tailscale status --json 2>/dev/null | grep '"BackendState": *"Running"' >/dev/null; then
             v_ok "Tailscale connected" "Tailscale collegato"
+        elif [ "$(scelta accesso.tailscale-raggiungibile)" = no ] \
+            && tailscale status --json 2>/dev/null | grep '"BackendState": *"Stopped"' >/dev/null; then
+            v_ok "Tailscale logged in, off until you open a remote PC" "Tailscale con l'accesso fatto, spento finche' non apri un PC remoto"
         else
             v_warn "Tailscale: not connected (./login.sh tailscale)" "Tailscale: non collegato (./login.sh tailscale)"
         fi
@@ -317,9 +364,15 @@ v_remote_access() {
                    "protezioni dell'accesso remoto incomplete: $QUI/tools/remote-protections.sh --check"
         fi
     fi
-    if docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
+    # the connector is the way IN: Docker must start at boot. "docker ps" only when Docker is up or
+    # starts at boot, so as not to wake a Docker that starts on demand.
+    if { systemctl is-active --quiet docker 2>/dev/null || systemctl is-enabled --quiet docker.service 2>/dev/null; } \
+        && docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
         c="$(docker ps -a --format '{{.Names}} {{.Status}}' | grep '^twingate-' | head -1)"
         v_ok "Twingate connector: $c" "connector Twingate: $c"
+        systemctl is-enabled --quiet docker.service 2>/dev/null \
+            || v_warn "Docker does not start at boot: the connector stays off after a reboot (sudo systemctl enable docker)" \
+                      "Docker non parte all'avvio: dopo un riavvio il connector resta spento (sudo systemctl enable docker)"
         systemctl --user is-enabled --quiet twingate-connector-watchdog.timer 2>/dev/null \
             && v_ok "connector checked every 5 minutes" "connector controllato ogni 5 minuti" \
             || v_warn "connector check not installed (twingate-connector install-watchdog)" \
@@ -347,6 +400,8 @@ v_agents() {
     strumento agy "agy (Antigravity)" agy --version
     if ha copilot && [[ "$(readlink -f "$(command -v copilot)")" != *copilot-shim* ]]; then
         v_ok "Copilot CLI: $(copilot --version 2>/dev/null | head -1)"
+    elif [ "$(scelta agenti.copilot)" = no ]; then
+        v_info "Copilot CLI: chosen not to install it" "Copilot CLI: scelto di non installarlo"
     else
         v_ko "Copilot CLI: not found (npm install -g @github/copilot)" "Copilot CLI: non trovato (npm install -g @github/copilot)"
     fi
@@ -372,27 +427,43 @@ v_agents() {
     fi
 }
 
+# voce GROUP ITEM OLD_KEY — 0 if ITEM of GROUP is chosen: its own key (programmi.GROUP.ITEM), or else
+# the old group (OLD_KEY) for PCs set up before the lists
+voce() { [ "$(scelta_o "programmi.$1.$2" "$3")" = si ]; }
+
 v_programs() {
+    local cloud db
     intestazione programs "pc server" || return 0
-    if [ "$(scelta programmi.sviluppo)" = si ]; then
-        strumento docker Docker docker --version
-        id -nG "$USER" | grep -w docker >/dev/null && v_ok "$USER in the docker group" "$USER nel gruppo docker" \
-            || v_warn "$USER is not in the docker group (or a new login is needed)" "$USER non e' nel gruppo docker (o serve un nuovo accesso)"
+    if [[ "$(command -v node 2>/dev/null)" == "$HOME/.nvm/"* ]] || ha node; then
         strumento pnpm "pnpm (corepack)" pnpm --version
-        strumento pipx pipx pipx --version
-        strumento psql "$(t "PostgreSQL client" "client PostgreSQL")" psql --version
-        [ "$RUOLO" = pc ] && strumento code "VS Code" code --version
+    fi
+    if [ "$(scelta programmi.sviluppo)" = si ]; then
+        if voce sviluppo docker programmi.sviluppo; then
+            strumento docker Docker docker --version
+            id -nG "$USER" | grep -w docker >/dev/null && v_ok "$USER in the docker group" "$USER nel gruppo docker" \
+                || v_warn "$USER is not in the docker group (or a new login is needed)" "$USER non e' nel gruppo docker (o serve un nuovo accesso)"
+        fi
+        voce sviluppo python programmi.sviluppo && strumento pipx pipx pipx --version
+        [ "$RUOLO" = pc ] && voce sviluppo vscode programmi.sviluppo && strumento code "VS Code" code --version
     else
         v_info "development tools not chosen" "strumenti di sviluppo non scelti"
     fi
-    if [ "$(scelta programmi.microsoft)" = si ]; then
-        strumento az "Azure CLI" az version --query '"azure-cli"' -o tsv
-        strumento func "Azure Functions Core Tools" func --version
-        strumento kubectl kubectl kubectl version --client
-        if [ "$RUOLO" = pc ]; then
-            [ "$ARCH" = amd64 ] && strumento microsoft-edge "Microsoft Edge" microsoft-edge --version
+    # PostgreSQL: before the lists psql was in "sviluppo" and pgAdmin in "microsoft"
+    db="$(scelta programmi.database)"
+    if [ -z "$db" ]; then
+        if [ "$(scelta programmi.sviluppo)" = si ] || [ "$(scelta programmi.microsoft)" = si ]; then db=si; fi
+    fi
+    if [ "$db" = si ]; then
+        voce database psql programmi.sviluppo && strumento psql "$(t "PostgreSQL client" "client PostgreSQL")" psql --version
+        if [ "$RUOLO" = pc ] && voce database pgadmin programmi.microsoft; then
             installato pgadmin4-desktop && v_ok "pgAdmin" || v_ko "pgAdmin not installed" "pgAdmin non installato"
         fi
+    fi
+    cloud="$(scelta_o programmi.cloud programmi.microsoft)"
+    if [ "$cloud" = si ]; then
+        voce cloud az programmi.microsoft && strumento az "Azure CLI" az version --query '"azure-cli"' -o tsv
+        voce cloud func programmi.microsoft && strumento func "Azure Functions Core Tools" func --version
+        voce cloud kubectl programmi.microsoft && strumento kubectl kubectl kubectl version --client
     fi
     [ "$RUOLO" = pc ] || return 0
     if [ "$(scelta programmi.ufficio)" = si ]; then
@@ -401,9 +472,9 @@ v_programs() {
             onlyoffice) flatpak info org.onlyoffice.desktopeditors >/dev/null 2>&1 && v_ok "OnlyOffice (Flathub)" \
                             || v_ko "OnlyOffice not installed" "OnlyOffice non installato" ;;
         esac
-        strumento vlc VLC vlc --version
-        strumento copyq CopyQ copyq --version
-        strumento timeshift Timeshift timeshift --version
+        voce ufficio vlc programmi.ufficio && strumento vlc VLC vlc --version
+        voce ufficio copyq programmi.ufficio && strumento copyq CopyQ copyq --version
+        voce ufficio timeshift programmi.ufficio && strumento timeshift Timeshift timeshift --version
     fi
     if [ "$(scelta programmi.discord)" = si ]; then
         { flatpak info com.discordapp.Discord >/dev/null 2>&1 || installato discord; } && v_ok "Discord" \
@@ -413,6 +484,7 @@ v_programs() {
         bruno) flatpak info com.usebruno.Bruno >/dev/null 2>&1 && v_ok "Bruno (Flathub)" || v_ko "Bruno not installed" "Bruno non installato" ;;
         postman) flatpak info com.getpostman.Postman >/dev/null 2>&1 && v_ok "Postman (Flathub)" || v_ko "Postman not installed" "Postman non installato" ;;
     esac
+    return 0
 }
 
 v_remote_desktop() {

@@ -77,7 +77,7 @@ con le porte inoltrate scelte da un menu. Guida: [remote-pcs.md](remote-pcs.md).
 | `sections/05-protections.sh` | Memoria esaurita (zram, earlyoom, sysctl), difese per gli agent, cartelle private, driver NVIDIA. |
 | `sections/06-remote-access.sh` | ssh solo a chiave, client Twingate, protezioni, niente sospensione, connector, Tailscale, Remmina e PC remoti (pc). |
 | `sections/07-agents.sh` | Claude Code, Codex, agy, Copilot CLI, impostazioni di Claude Code, strumenti personali. |
-| `sections/08-programs.sh` | Sviluppo, Azure e Kubernetes, ufficio e media, Discord, client per le API. |
+| `sections/08-programs.sh` | Sviluppo, PostgreSQL, Azure e Kubernetes, ufficio e media, Discord, client per le API: una domanda per gruppo e una lista da spuntare (`programmi.<gruppo>.<voce>` nelle scelte). |
 | `sections/09-remote-desktop.sh` | (server) desktop leggero su VNC, spento finché non serve, e la skill per gli agent. |
 | `login.sh` | Accessi guidati (GitHub, git, ssh, agent, Twingate, Tailscale, bridge, ...); `--list` solo lo stato. |
 | `verify.sh` | Controllo in sola lettura, sezione per sezione (✅ ⚠️ ❌); `./verify.sh remote-access` solo quella. |
@@ -111,8 +111,8 @@ parti per grafica e Wi-Fi". Debian e LMDE non sono supportate (lo script si ferm
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
-cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 `setup.sh` chiede la lingua (English / Italiano), poi mostra "Prima di iniziare": le distribuzioni
