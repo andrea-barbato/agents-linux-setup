@@ -15,8 +15,8 @@ in a separate private layer (see [below](#private-layer)).
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/andrea-barbato/agents-linux-setup
-cd ~/coding/andrea-barbato/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/agents-linux-setup
+cd ~/coding/agents-linux-setup && ./setup.sh
 ```
 
 At the end: a summary, things to do by hand (reboot, log in again), guided sign-ins (`./login.sh`) and,
