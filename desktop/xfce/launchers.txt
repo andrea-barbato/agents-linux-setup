@@ -9,6 +9,8 @@ firefox.desktop firefox_firefox.desktop org.mozilla.firefox.desktop
 xfce4-terminal.desktop org.xfce.terminal.desktop org.gnome.Terminal.desktop
 com.discordapp.Discord.desktop discord.desktop
 google-chrome.desktop
+pgadmin4.desktop
+com.usebruno.Bruno.desktop bruno_bruno.desktop bruno.desktop
 org.xfce.mousepad.desktop mousepad.desktop org.gnome.TextEditor.desktop org.gnome.gedit.desktop
 thunar.desktop Thunar.desktop org.xfce.Thunar.desktop org.gnome.Nautilus.desktop nemo.desktop
 xfce-settings-manager.desktop org.xfce.settings.manager.desktop org.gnome.Settings.desktop gnome-control-center.desktop
