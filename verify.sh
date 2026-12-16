@@ -50,12 +50,22 @@ EOF
     fi
 }
 
-# strumento COMANDO ETICHETTA COMANDO_VERSIONE... — ✅ con la versione o ❌
+# strumento COMANDO ETICHETTA COMANDO_VERSIONE... — ✅ con la versione, ⚠️ se non risponde, o ❌
+# The version command gets a time limit: a broken install (e.g. func stuck on its "first-time setup")
+# must give ⚠️, not ✅, and must not hold up the whole check.
+STRUMENTO_TIMEOUT=30
 strumento() {
-    local bin="$1" etichetta="$2" v
+    local bin="$1" etichetta="$2" v rc
     shift 2
     if ha "$bin"; then
-        v="$("$@" 2>/dev/null | head -n 1)"
+        v="$(timeout "$STRUMENTO_TIMEOUT" "$@" 2>/dev/null </dev/null)"
+        rc=$?
+        if [ "$rc" -eq 124 ]; then
+            v_warn "$etichetta: installed, but '$*' did not answer within ${STRUMENTO_TIMEOUT}s (reinstall it)" \
+                   "$etichetta: installato, ma '$*' non risponde entro ${STRUMENTO_TIMEOUT}s (va reinstallato)"
+            return 0
+        fi
+        v="$(printf '%s\n' "$v" | head -n 1)"
         v_ok "$etichetta: ${v:-$(t installed installato)}"
     else
         v_ko "$etichetta: not found" "$etichetta: non trovato"
@@ -158,8 +168,11 @@ v_desktop() {
     else
         v_warn "~/.xsessionrc without the agents-linux-setup block" "~/.xsessionrc senza il blocco di agents-linux-setup"
     fi
-    # installa.sh: il nome di prima, nei pannelli applicati dalle versioni precedenti
-    if grep -qsE 'agents-linux-setup/desktop/xfce/installa?\.sh' "$xml"; then
+    # installa.sh: il nome di prima, nei pannelli applicati dalle versioni precedenti.
+    # xfconfd rewrites the XML (and drops that comment) as soon as the panel saves a setting, so also
+    # recognise the launchers install.sh numbers from plugin-30: they survive the rewrite.
+    if grep -qsE 'agents-linux-setup/desktop/xfce/installa?\.sh' "$xml" \
+        || grep -qsF '<property name="plugin-30" type="string" value="launcher">' "$xml"; then
         v_ok "agents-linux-setup XFCE panel" "pannello XFCE di agents-linux-setup"
     elif [ -f "$HOME/.config/autostart/agents-linux-setup-pannello-xfce.desktop" ]; then
         v_info "XFCE panel: applied at the next XFCE login" "pannello XFCE: si applica al prossimo accesso a XFCE"
@@ -351,6 +364,8 @@ v_agents() {
     strumento agy "agy (Antigravity)" agy --version
     if ha copilot && [[ "$(readlink -f "$(command -v copilot)")" != *copilot-shim* ]]; then
         v_ok "Copilot CLI: $(copilot --version 2>/dev/null | head -1)"
+    elif [ "$(scelta agenti.copilot)" = no ]; then
+        v_info "Copilot CLI: chosen not to install it" "Copilot CLI: scelto di non installarlo"
     else
         v_ko "Copilot CLI: not found (npm install -g @github/copilot)" "Copilot CLI: non trovato (npm install -g @github/copilot)"
     fi
