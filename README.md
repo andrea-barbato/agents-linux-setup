@@ -15,8 +15,8 @@ stanno in un livello privato, a parte (vedi [sotto](#livello-privato)).
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/agents-linux-setup
-cd ~/coding/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 Alla fine: riepilogo, cose da fare a mano (riavvio, nuovo accesso), accessi guidati (`./login.sh`) e,

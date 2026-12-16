@@ -8,7 +8,7 @@
 # e limiti. agy: a richiesta la sandbox della modalita' auto (tools/agy-sandbox.sh, sudo).
 # Poi, solo se si risponde di si', gli strumenti per agenti dai repository GitHub dell'account GITHUB_OWNER
 # (elenco in lib/common.sh, PERSONAL_TOOLS per cambiarlo),
-# clonati con gh in ~/coding (CODE_DIR): servono gli accessi a GitHub (login.sh); se mancano, si rimandano.
+# clonati con gh accanto ad agents-linux-setup (CODE_DIR): servono gli accessi a GitHub (login.sh); se mancano, si rimandano.
 # Gli accessi agli agent si fanno con login.sh.
 # Da sola: ./sections/07-agents.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
 

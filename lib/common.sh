@@ -12,7 +12,8 @@
 #
 # Variabili che si possono cambiare dall'ambiente:
 #   GITHUB_OWNER           account GitHub degli strumenti personali (predefinito andrea-barbato)
-#   CODE_DIR               where to clone them (default ~/coding; ~/coding/<account> if it already exists)
+#   CODE_DIR               where to clone them (default: the folder that holds agents-linux-setup;
+#                          ~/coding/<account> if it already exists)
 #   PERSONAL_TOOLS         un altro elenco di strumenti personali ("repo1 repo2")
 #   (i nomi di prima, GITHUB_PROPRIETARIO, CARTELLA_CODICE e STRUMENTI_PERSONALI_LISTA, valgono ancora)
 #   LINUX_SETUP_LANG       en o it, al posto della scelta salvata
@@ -29,8 +30,9 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup"
 SCELTE="$CONFIG_DIR/scelte"
 OS_RELEASE="${LINUX_SETUP_OS_RELEASE:-/etc/os-release}"
 GITHUB_PROPRIETARIO="${GITHUB_OWNER:-${GITHUB_PROPRIETARIO:-andrea-barbato}}"
-# Default ~/coding, next to agents-linux-setup. PCs set up before keep ~/coding/<account> if it is there.
-CARTELLA_CODICE_PREDEFINITA="$HOME/coding"
+# Default: next to agents-linux-setup, wherever it was cloned. PCs set up before keep ~/coding/<account>
+# if it is there.
+CARTELLA_CODICE_PREDEFINITA="$(dirname "$LINUX_SETUP_DIR")"
 [ -d "$HOME/coding/$GITHUB_PROPRIETARIO" ] && CARTELLA_CODICE_PREDEFINITA="$HOME/coding/$GITHUB_PROPRIETARIO"
 CARTELLA_CODICE="${CODE_DIR:-${CARTELLA_CODICE:-$CARTELLA_CODICE_PREDEFINITA}}"
 # gli strumenti per agenti della sezione agents (repository di GITHUB_OWNER); un altro elenco con

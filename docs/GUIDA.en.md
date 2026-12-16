@@ -114,8 +114,8 @@ graphics and Wi-Fi". Debian and LMDE are not supported (the script stops and say
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/agents-linux-setup
-cd ~/coding/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 `setup.sh` asks for the language (English / Italiano), then shows "Before you start": the supported

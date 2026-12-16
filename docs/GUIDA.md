@@ -111,8 +111,8 @@ parti per grafica e Wi-Fi". Debian e LMDE non sono supportate (lo script si ferm
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/andrea-barbato/agents-linux-setup.git ~/coding/agents-linux-setup
-cd ~/coding/agents-linux-setup && ./setup.sh
+git clone https://github.com/andrea-barbato/agents-linux-setup.git
+cd agents-linux-setup && ./setup.sh
 ```
 
 `setup.sh` chiede la lingua (English / Italiano), poi mostra "Prima di iniziare": le distribuzioni
