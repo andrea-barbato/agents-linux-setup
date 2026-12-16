@@ -30,7 +30,7 @@
 #           rm ~/.claude/hooks/private-dirs.py, togli il blocco <!-- private-dirs --> da ~/.claude/CLAUDE.md.
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 # (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
@@ -94,7 +94,7 @@ done
 
 cat > "$HOOK" <<'PY'
 #!/usr/bin/env python3
-# private-dirs.py — hook PreToolUse di Claude Code, scritto da agents-linux-setup/tools/private-dirs.sh
+# private-dirs.py — hook PreToolUse di Claude Code, scritto da agents-pc-setup/tools/private-dirs.sh
 # (rilancialo per aggiornarlo). Nega l'accesso alle cartelle di ~/.claude/private-dirs.txt: vedi l'intestazione
 # di quello script. Scavalcare: CLAUDE_ALLOW_PRIVATE=1 claude ...
 # Qualunque errore interno = via libera: un hook rotto non deve bloccare il lavoro.
@@ -262,14 +262,14 @@ if [ "$LINGUA" = it ]; then
 Queste cartelle sono PRIVATE: non leggerle, non elencarle, non cercarci dentro, non misurarle, non
 modificarle, non guardare ne' pilotare i pannelli tmux aperti li' e non leggere le chat di Claude nate li'.
 Se un compito sembra richiederlo, fermati e chiedi all'utente. Un hook lo impone (scritto da
-agents-linux-setup/tools/private-dirs.sh); l'utente puo' scavalcarlo avviando Claude con
+agents-pc-setup/tools/private-dirs.sh); l'utente puo' scavalcarlo avviando Claude con
 CLAUDE_ALLOW_PRIVATE=1, e solo lui."
 else
     regola="## Private folders
 These folders are PRIVATE: do not read them, list them, search inside them, measure them or
 change them, do not look at or drive the tmux panes open there and do not read the Claude chats started there.
 If a task seems to need it, stop and ask the user. A hook enforces this (written by
-agents-linux-setup/tools/private-dirs.sh); the user can override it by starting Claude with
+agents-pc-setup/tools/private-dirs.sh); the user can override it by starting Claude with
 CLAUDE_ALLOW_PRIVATE=1, and only the user."
 fi
 block="<!-- private-dirs:start -->

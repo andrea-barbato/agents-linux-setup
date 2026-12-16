@@ -1,7 +1,7 @@
 #!/bin/bash
 # verify.sh — controlla, sezione per sezione, che questo PC sia come lo lascia setup.sh. Solo lettura:
 # niente sudo, nessuna modifica. ✅ a posto, ⚠️ da guardare, ❌ manca; ℹ️ = scelta non fatta o facoltativa.
-# Le sezioni che hai saltato (scelte in ~/.config/agents-linux-setup/scelte) sono solo segnalate.
+# Le sezioni che hai saltato (scelte in ~/.config/agents-pc-setup/scelte) sono solo segnalate.
 #
 # Uso:  ./verify.sh              tutto
 #       ./verify.sh NOME...      solo quelle sezioni (base desktop browser terminal protections
@@ -14,6 +14,8 @@
 set -uo pipefail
 
 QUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# read only: lib/common.sh must not move the config folder of the old name
+SOLA_LETTURA=1
 # shellcheck source=lib/common.sh
 . "$QUI/lib/common.sh"
 
@@ -98,7 +100,7 @@ in_bashrc() { grep -qF "# >>> $1 >>>" "$HOME/.bashrc" 2>/dev/null; }
 v_sistema() {
     titolo "System" "Sistema"
     echo "   $DISTRO_NOME — $(t "Ubuntu base" "base Ubuntu") $BASE_VERSIONE ($BASE_CODENAME), $ARCH, kernel $(uname -r)"
-    echo "   $(t Role Ruolo): ${RUOLO:-$(t "not chosen" "non scelto")} — $(t "installed desktops" "desktop installati"): $(desktop_installati) — $(t session sessione): ${XDG_CURRENT_DESKTOP:-$(t none nessuna)}"
+    echo "   $(t Profile Profilo): $(p="$(scelta profilo)"; echo "${p:-$(t "not chosen" "non scelto")}") — $(t Role Ruolo): ${RUOLO:-$(t "not chosen" "non scelto")} — $(t "installed desktops" "desktop installati"): $(desktop_installati) — $(t session sessione): ${XDG_CURRENT_DESKTOP:-$(t none nessuna)}"
     if riavvio_richiesto; then
         v_warn "Reboot required by: $(sort -u /var/run/reboot-required.pkgs 2>/dev/null | paste -sd' ' || echo 'updates')" \
                "Riavvio richiesto da: $(sort -u /var/run/reboot-required.pkgs 2>/dev/null | paste -sd' ' || echo 'aggiornamenti')"
@@ -163,18 +165,19 @@ v_desktop() {
     else
         v_ko "XFCE not installed" "XFCE non installato"
     fi
-    if grep -qF "# >>> agents-linux-setup xsessionrc >>>" "$HOME/.xsessionrc" 2>/dev/null; then
+    # the block of the old name (agents-linux-setup) counts too: the next setup renames it
+    if grep -qE "^# >>> agents-(pc|linux)-setup xsessionrc >>>" "$HOME/.xsessionrc" 2>/dev/null; then
         v_ok "~/.xsessionrc: clean X11 sessions after GNOME" "~/.xsessionrc: sessioni X11 pulite dopo GNOME"
     else
-        v_warn "~/.xsessionrc without the agents-linux-setup block" "~/.xsessionrc senza il blocco di agents-linux-setup"
+        v_warn "~/.xsessionrc without the agents-pc-setup block" "~/.xsessionrc senza il blocco di agents-pc-setup"
     fi
     # installa.sh: il nome di prima, nei pannelli applicati dalle versioni precedenti.
     # xfconfd rewrites the XML (and drops that comment) as soon as the panel saves a setting, so also
     # recognise the launchers install.sh numbers from plugin-30: they survive the rewrite.
-    if grep -qsE 'agents-linux-setup/desktop/xfce/installa?\.sh' "$xml" \
+    if grep -qsE 'agents-(pc|linux)-setup/desktop/xfce/installa?\.sh' "$xml" \
         || grep -qsF '<property name="plugin-30" type="string" value="launcher">' "$xml"; then
-        v_ok "agents-linux-setup XFCE panel" "pannello XFCE di agents-linux-setup"
-    elif [ -f "$HOME/.config/autostart/agents-linux-setup-pannello-xfce.desktop" ]; then
+        v_ok "agents-pc-setup XFCE panel" "pannello XFCE di agents-pc-setup"
+    elif [ -f "$HOME/.config/autostart/agents-pc-setup-pannello-xfce.desktop" ] || [ -f "$HOME/.config/autostart/agents-linux-setup-pannello-xfce.desktop" ]; then
         v_info "XFCE panel: applied at the next XFCE login" "pannello XFCE: si applica al prossimo accesso a XFCE"
     elif [ "$(scelta desktop.pannello)" = no ]; then
         v_info "XFCE panel: chosen not to change it" "pannello XFCE: scelto di non cambiarlo"
@@ -208,10 +211,10 @@ v_terminal() {
     intestazione terminal "pc server" || return 0
     strumento tmux tmux tmux -V
     # strumenti/: il nome di prima, nei file scritti dalle versioni precedenti
-    if grep -qsE 'Scritto da agents-linux-setup/(tools|strumenti)/tmux\.sh' "$HOME/.tmux.conf"; then
-        v_ok "agents-linux-setup ~/.tmux.conf" "~/.tmux.conf di agents-linux-setup"
+    if grep -qsE 'Scritto da agents-(pc|linux)-setup/(tools|strumenti)/tmux\.sh' "$HOME/.tmux.conf"; then
+        v_ok "agents-pc-setup ~/.tmux.conf" "~/.tmux.conf di agents-pc-setup"
     else
-        v_ko "~/.tmux.conf is not the agents-linux-setup one" "~/.tmux.conf non e' quello di agents-linux-setup"
+        v_ko "~/.tmux.conf is not the agents-pc-setup one" "~/.tmux.conf non e' quello di agents-pc-setup"
     fi
     for p in tpm tmux-resurrect tmux-continuum; do
         [ -d "$HOME/.tmux/plugins/$p" ] || v_ko "plugin $p missing" "manca il plugin $p"
@@ -306,7 +309,9 @@ v_protections() {
 }
 
 v_remote_access() {
-    local dropin=/etc/ssh/sshd_config.d/05-agents-linux-setup.conf c n
+    local dropin=/etc/ssh/sshd_config.d/05-agents-pc-setup.conf c n
+    # PCs set up before have it with the old name, until the next setup renames it
+    [ -f "$dropin" ] || [ ! -f /etc/ssh/sshd_config.d/05-agents-linux-setup.conf ] || dropin=/etc/ssh/sshd_config.d/05-agents-linux-setup.conf
     local pcs="${XDG_CONFIG_HOME:-$HOME/.config}/remote-pcs"
     intestazione remote-access "pc server" || return 0
     if installato openssh-server; then
@@ -393,7 +398,7 @@ v_remote_access() {
 }
 
 v_agents() {
-    local s="$HOME/.claude/settings.json" r
+    local s="$HOME/.claude/settings.json" r v
     intestazione agents "pc server" || return 0
     strumento claude "Claude Code" claude --version
     strumento codex "Codex" codex --version
@@ -418,6 +423,15 @@ v_agents() {
     fi
     if [ "$(scelta agenti.personali)" = si ]; then
         for r in "${STRUMENTI_PERSONALI[@]}"; do
+            # each tool has its own choice (agenti.personali.<item>); PCs set up before: the group's "si"
+            case "$r" in
+                agents-telegram-discord-bridge) v=bridge ;; agents-account-switcher) v=claude-account ;;
+                agents-chat-search) v=chat-search ;; agents-codex-autoresume) v=codex-autoresume ;;
+                agents-chat-port) v=chat-port ;; *) v="" ;;
+            esac
+            if [ -n "$v" ] && [ -z "${PERSONAL_TOOLS:-}" ] && [ "$(scelta_o "agenti.personali.$v" agenti.personali)" != si ]; then
+                continue
+            fi
             if [ -d "$CARTELLA_CODICE/$r/.git" ]; then
                 v_ok "$r $(t in in) $CARTELLA_CODICE"
             else
@@ -530,7 +544,7 @@ rileva_distro
 RUOLO="$(scelta ruolo)"
 # Node, npm e quello che c'e' dentro (codex, copilot, pnpm) stanno nel PATH di nvm
 carica_nvm >/dev/null 2>&1 || true
-echo "🔍 $(t "agents-linux-setup check (read only)" "Verifica di agents-linux-setup (solo lettura)")"
+echo "🔍 $(t "agents-pc-setup check (read only)" "Verifica di agents-pc-setup (solo lettura)")"
 v_sistema
 for s in "${SCELTE_SEZ[@]}"; do
     "v_${s//-/_}"

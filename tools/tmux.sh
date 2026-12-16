@@ -109,7 +109,7 @@ COPY_HELPER="$HOME/.local/bin/tmux-copy-clipboard"
 mkdir -p "$(dirname "$COPY_HELPER")"
 cat > "$COPY_HELPER" <<'EOF'
 #!/bin/sh
-# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-pc-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 # Copia stdin negli appunti dello schermo del PC (Ctrl+Shift+V e clic centrale), con X11 o Wayland.
 export DISPLAY="${DISPLAY:-:0}"
 run="/run/user/$(id -u)"
@@ -184,7 +184,7 @@ echo "✅ $COPY_HELPER"
 echo "📝 $(t "Configuration" "Configurazione") ~/.tmux.conf..."
 TMP_CONF="$(mktemp)"
 cat <<'EOT' > "$TMP_CONF"
-# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo (la copia di prima resta accanto).
+# Scritto da agents-pc-setup/tools/tmux.sh: rilancialo per aggiornarlo (la copia di prima resta accanto).
 set -g mouse on
 # terminale a 256 colori: con il "screen" predefinito il ~/.bashrc di Ubuntu non colora il prompt
 set -g default-terminal "@DEFAULT_TERMINAL@"
@@ -275,7 +275,7 @@ echo "🪟 $(t "Program that opens the session in the terminal (one view per scr
 OPEN_HELPER="$HOME/.local/bin/tmux-$TMUX_SESSION"
 cat > "$OPEN_HELPER" <<'EOF'
 #!/bin/sh
-# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-pc-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 # Apre la sessione tmux in questo terminale:
 #   - il primo terminale (nessuno agganciato alla sessione) si aggancia alla sessione stessa;
 #   - i terminali successivi (secondo schermo, tablet) ricevono una VISTA: una sessione dello stesso
@@ -327,7 +327,7 @@ RC_NAME="~/${RC##*/}"
 touch "$RC"
 BASHRC_BLOCK="# >>> tmux autostart >>>
 # Ogni terminale interattivo (anche ogni ssh) apre la sessione tmux: il primo si aggancia, gli altri
-# ricevono una vista propria (agents-linux-setup/tools/tmux.sh)
+# ricevono una vista propria (agents-pc-setup/tools/tmux.sh)
 if [[ -n \"\$PS1\" ]] && [[ -z \"\$TMUX\" ]]; then
     \"\$HOME/.local/bin/tmux-$TMUX_SESSION\"
 fi
@@ -420,7 +420,14 @@ EOF
         else
             echo "ℹ️ $(t "The session starts from the next login." "La sessione parte dal prossimo accesso.")"
         fi
-        echo "ℹ️ $(t "On a Mac the session starts at login: for a Mac reached from remote after a restart, turn on automatic login (System Settings > Users & Groups; not possible with FileVault on)." "Su Mac la sessione parte all'accesso: per un Mac da raggiungere da remoto dopo un riavvio, attiva l'accesso automatico (Impostazioni di Sistema > Utenti e gruppi; non si puo' con FileVault attivo).")"
+        # after a restart the session starts at the first login: what that takes depends on FileVault
+        if fdesetup status 2>/dev/null | grep -q 'FileVault is On'; then
+            echo "ℹ️ $(t "FileVault is on: after a restart the Mac waits for the password before starting; unlocking it is also the login, so the session starts then. Restarting from remote: sudo fdesetup authrestart (the next boot unlocks by itself, once)." \
+                         "FileVault e' attivo: dopo un riavvio il Mac aspetta la password prima di partire; sbloccarlo vale anche come accesso, quindi la sessione parte li'. Riavviare da remoto: sudo fdesetup authrestart (al riavvio si sblocca da solo, una volta).")"
+        else
+            echo "ℹ️ $(t "After a restart the session starts at login: for a Mac reached from remote, turn on automatic login (System Settings > Users & Groups > Automatically log in as)." \
+                         "Dopo un riavvio la sessione parte all'accesso: per un Mac da raggiungere da remoto, attiva l'accesso automatico (Impostazioni di Sistema > Utenti e gruppi > Accesso automatico).")"
+        fi
     else
         echo "ℹ️ $(t "Start at login not installed." "Avvio all'accesso non installato.")"
     fi
@@ -457,7 +464,7 @@ if [ "$INSTALL_UNIT" -eq 1 ]; then
     UNIT_DESC="$(t "tmux session \"$TMUX_SESSION\": starts at power-on and restarts if it dies" \
                    "Sessione tmux \"$TMUX_SESSION\": parte all'accensione e riparte se cade")"
     cat > "$TMP_UNIT" <<EOF
-# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-pc-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 [Unit]
 Description=$UNIT_DESC
 Documentation=man:tmux(1)
@@ -504,7 +511,7 @@ EOF
     TMP_SAVE="$(mktemp)"
     SAVE_DESC="$(t "Saves the tmux layout of $USER before shutdown" "Salva la griglia tmux di $USER prima dello spegnimento")"
     cat > "$TMP_SAVE" <<EOF
-# Scritto da agents-linux-setup/tools/tmux.sh: rilancialo per aggiornarlo.
+# Scritto da agents-pc-setup/tools/tmux.sh: rilancialo per aggiornarlo.
 [Unit]
 Description=$SAVE_DESC
 After=user@$(id -u).service
@@ -565,8 +572,8 @@ write_desktop_file() {
 Type=Application
 Name=tmux terminal $TMUX_SESSION
 Name[it]=Terminale tmux $TMUX_SESSION
-Comment=Opens the terminal attached to the tmux session "$TMUX_SESSION" (agents-linux-setup/tools/tmux.sh)
-Comment[it]=Apre il terminale collegato alla sessione tmux "$TMUX_SESSION" (agents-linux-setup/tools/tmux.sh)
+Comment=Opens the terminal attached to the tmux session "$TMUX_SESSION" (agents-pc-setup/tools/tmux.sh)
+Comment[it]=Apre il terminale collegato alla sessione tmux "$TMUX_SESSION" (agents-pc-setup/tools/tmux.sh)
 Exec=$TERM_EXEC
 Icon=utilities-terminal
 X-GNOME-Autostart-enabled=true

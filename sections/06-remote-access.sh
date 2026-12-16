@@ -19,7 +19,11 @@
 # shellcheck source=../lib/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
-SSHD_DROPIN=/etc/ssh/sshd_config.d/05-agents-linux-setup.conf
+SSHD_DROPIN=/etc/ssh/sshd_config.d/05-agents-pc-setup.conf
+# the same file with the old name of the project (PCs set up before): renamed at the next run
+SSHD_DROPIN_VECCHIO=/etc/ssh/sshd_config.d/05-agents-linux-setup.conf
+GDM_POWER=/etc/dconf/db/gdm.d/90-agents-pc-setup-power
+GDM_POWER_VECCHIO=/etc/dconf/db/gdm.d/90-agents-linux-setup-power
 # Tailscale: repository ufficiale (pkgs.tailscale.com) e impronta della sua chiave di firma
 TAILSCALE_REPO=https://pkgs.tailscale.com/stable/ubuntu
 TAILSCALE_IMPRONTA=2596A99EAAB33821893C0A79458CA832957F5868
@@ -53,7 +57,10 @@ ssh_server() {
     fi
     # Il primo valore letto vince: il file deve venire prima di 50-cloud-init.conf (che sui server
     # cloud riaccende le password). Le sessioni gia' aperte non cadono.
-    conf="# Scritto da agents-linux-setup (sezione remote-access): solo chiavi, niente password ne' root.
+    if [ -f "$SSHD_DROPIN_VECCHIO" ]; then
+        if [ "$SUDO_OK" = 1 ]; then sudo mv "$SSHD_DROPIN_VECCHIO" "$SSHD_DROPIN"; else per_admin "sudo mv $SSHD_DROPIN_VECCHIO $SSHD_DROPIN"; fi
+    fi
+    conf="# Scritto da agents-pc-setup (sezione remote-access): solo chiavi, niente password ne' root.
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no"
@@ -97,7 +104,7 @@ twingate_su_richiesta() {
         ok "Twingate client: no longer at boot, it connects when you open a remote PC" \
            "Client Twingate: non piu' all'avvio, si collega quando apri un PC remoto"
     else
-        per_admin "sudo twingate config autostart false   # Twingate client only when needed (agents-linux-setup)"
+        per_admin "sudo twingate config autostart false   # Twingate client only when needed (agents-pc-setup)"
     fi
 }
 
@@ -111,7 +118,7 @@ twingate_client() {
          "Client Twingate: serve per raggiungere gli altri PC della tua rete Twingate (e farsi raggiungere"
     info "The connector, the way in to this PC, is a separate question." \
          "come client). Il connector, cioe' la porta d'ingresso verso questo PC, e' una domanda a parte."
-    chiedi_sn accesso.twingate "Install the Twingate client?" "Installare il client Twingate?" S || return 0
+    chiedi_sn accesso.twingate "Install the Twingate client?" "Installare il client Twingate?" N || return 0
     # Il repository dello script ufficiale (binaries.twingate.com/client/linux/install.sh), ma con la
     # chiave in /etc/apt/keyrings e senza eseguire script scaricati come root.
     aggiungi_repo twingate https://packages.twingate.com/apt/gpg.key https://packages.twingate.com/apt/ "*" "*"
@@ -140,7 +147,7 @@ tailscale_avvio() {
     local def=N unit
     ha tailscale || return 0
     [ "$RUOLO" = server ] && def=S
-    if chiedi_sn accesso.tailscale-raggiungibile "Tailscale on at boot, so the others can reach this PC?" \
+    if profilo_remoto && chiedi_sn accesso.tailscale-raggiungibile "Tailscale on at boot, so the others can reach this PC?" \
         "Tailscale acceso all'avvio, cosi' gli altri raggiungono questo PC?" "$def"; then
         if [ -f "$TAILSCALE_GIU" ]; then
             if [ "$SUDO_OK" = 1 ]; then
@@ -155,7 +162,7 @@ tailscale_avvio() {
         return 0
     fi
     unit="[Unit]
-Description=Tailscale off at boot: a Remote PCs icon turns it on (agents-linux-setup)
+Description=Tailscale off at boot: a Remote PCs icon turns it on (agents-pc-setup)
 After=tailscaled.service
 Requires=tailscaled.service
 
@@ -186,6 +193,8 @@ tailscale_client() {
         tailscale_avvio
         return 0
     fi
+    # remoto only: Tailscale only if it is the way in (asked in strada_per_entrare)
+    profilo_postazione || [ "$(scelta accesso.tailscale)" = si ] || return 0
     info "Tailscale: another private network, an alternative to Twingate, handy between your own PCs: install it" \
          "Tailscale: un'altra rete privata, alternativa a Twingate, comoda tra PC tuoi: lo installi su tutti e"
     info "on both, log in, and they find each other by name. It opens no port on the router." \
@@ -273,7 +282,7 @@ schema_esiste() { ha gsettings && gsettings list-schemas 2>/dev/null | grep -x "
 # Coperchio chiuso con l'alimentatore: logind lo ignora (a batteria sospende come sempre)
 niente_sospensione_coperchio() {
     local f=/etc/systemd/logind.conf.d/90-lid-ac.conf
-    printf '%s\n' "[Login]" "# Scritto da agents-linux-setup (sezione remote-access): con l'alimentatore il coperchio chiuso" \
+    printf '%s\n' "[Login]" "# Scritto da agents-pc-setup (sezione remote-access): con l'alimentatore il coperchio chiuso" \
         "# non sospende, il PC resta raggiungibile. A batteria vale HandleLidSwitch (suspend)." \
         "HandleLidSwitchExternalPower=ignore" > "$STATO_DIR/lid"
     if [ -f "$f" ] && cmp -s "$STATO_DIR/lid" "$f"; then
@@ -325,11 +334,12 @@ niente_sospensione_desktop() {
     # riavviato da remoto sparirebbe. Impostazione di sistema per l'utente gdm.
     if [ -f /etc/dconf/profile/gdm ] && ha dconf; then
         if [ "$SUDO_OK" = 1 ]; then
-            printf '%s\n' "# Scritto da agents-linux-setup (sezione remote-access)" "[org/gnome/settings-daemon/plugins/power]" \
+            printf '%s\n' "# Scritto da agents-pc-setup (sezione remote-access)" "[org/gnome/settings-daemon/plugins/power]" \
                 "sleep-inactive-ac-type='nothing'" > "$STATO_DIR/gdm-power"
             sudo install -d -m 0755 /etc/dconf/db/gdm.d
-            if ! cmp -s "$STATO_DIR/gdm-power" /etc/dconf/db/gdm.d/90-agents-linux-setup-power; then
-                sudo install -m 0644 "$STATO_DIR/gdm-power" /etc/dconf/db/gdm.d/90-agents-linux-setup-power
+            if ! cmp -s "$STATO_DIR/gdm-power" "$GDM_POWER" || [ -f "$GDM_POWER_VECCHIO" ]; then
+                sudo install -m 0644 "$STATO_DIR/gdm-power" "$GDM_POWER"
+                sudo rm -f "$GDM_POWER_VECCHIO"
                 sudo dconf update
             fi
             ok "Login screen (gdm): no sleep on mains power" "Schermata di accesso (gdm): nessuna sospensione con l'alimentatore"
@@ -337,12 +347,56 @@ niente_sospensione_desktop() {
     fi
 }
 
+# ---------- profilo remoto: come arrivano gli altri PC a questo ----------
+# The router's VPN (e.g. WireGuard on a FRITZ!Box) needs nothing here but ssh and a fixed address;
+# Twingate needs the connector on this PC (or on another one of the same network); Tailscale stays on.
+strada_per_entrare() {
+    local def=router ip
+    # a PC set up before: what it had then
+    [ "$(scelta accesso.connector)" = si ] && def=twingate
+    [ "$(scelta accesso.tailscale-raggiungibile)" = si ] && def=tailscale
+    info "Way in: router = the VPN of the home router (e.g. WireGuard on a FRITZ!Box), nothing to install;" \
+         "Strada per entrare: router = la VPN del router di casa (per esempio WireGuard sul FRITZ!Box), niente da installare;"
+    info "twingate = connector in Docker on this PC; tailscale = Tailscale on at boot." \
+         "twingate = connector in Docker su questo PC; tailscale = Tailscale acceso all'avvio."
+    chiedi_tra accesso.via "How do the other PCs reach this one?" "Come arrivano a questo PC gli altri?" "$def" router twingate tailscale nessuna
+    case "$RISPOSTA" in
+        router)
+            ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+            ok "Router VPN: reserve the address ${ip:-?} for this PC in the router" "VPN del router: nel router prenota l'indirizzo ${ip:-?} per questo PC"
+            da_fare "Router: always give ${ip:-?} to $(hostname -s) (FRITZ!Box: Home Network > Network > edit the device > always assign this IPv4 address)" \
+                    "Router: dai sempre ${ip:-?} a $(hostname -s) (FRITZ!Box: Rete domestica > Rete > modifica il dispositivo > assegna sempre lo stesso indirizzo IPv4)" ;;
+        twingate)
+            [ -n "$(scelta accesso.connector)" ] || salva_scelta accesso.connector si ;;
+        tailscale)
+            [ -n "$(scelta accesso.tailscale)" ] || salva_scelta accesso.tailscale si
+            [ -n "$(scelta accesso.tailscale-raggiungibile)" ] || salva_scelta accesso.tailscale-raggiungibile si ;;
+    esac
+}
+
+# ---------- profilo postazione: entrare negli altri PC ----------
+postazione_chiave_e_vpn() {
+    if ! ls "$HOME"/.ssh/id_* >/dev/null 2>&1; then
+        da_fare "ssh key of this PC, to get into the other PCs: ./login.sh ssh" \
+                "Chiave ssh di questo PC, per entrare negli altri PC: ./login.sh ssh"
+    fi
+    info "WireGuard (e.g. the VPN of a FRITZ!Box): NetworkManager has it already. Import the file the router gives you:" \
+         "WireGuard (per esempio la VPN del FRITZ!Box): NetworkManager ce l'ha gia'. Importa il file che ti da' il router:"
+    info "nmcli connection import type wireguard file <file>.conf — remote-pcs turns it on when you open a PC (--via wireguard)." \
+         "nmcli connection import type wireguard file <file>.conf — remote-pcs la accende quando apri un PC (--via wireguard)."
+}
+
 sezione_remote_access() {
-    local args=() connector=0 def_sosp=N
-    ssh_server
-    twingate_client
+    local args=() connector=0 def_sosp
+    if profilo_remoto; then
+        ssh_server
+        strada_per_entrare
+    fi
+    # the way out to the other PCs: postazione (or a client already there, to keep it on demand)
+    if profilo_postazione || ha twingate; then twingate_client; fi
     tailscale_client
-    if vuole_connector; then
+    profilo_postazione && postazione_chiave_e_vpn
+    if profilo_remoto && vuole_connector; then
         connector=1
         args+=(--docker-bip)
         # Docker sta nella sezione programs: la funzione e' la stessa
@@ -352,26 +406,29 @@ sezione_remote_access() {
             installa_docker
         fi
     fi
-    [ "$RUOLO" = server ] && def_sosp=S
-    info "No sleep: on mains power the PC does not go to sleep (lid closed or idle); on battery everything" \
-         "Niente sospensione: con l'alimentatore il PC non si sospende (coperchio chiuso o inattivita');"
-    info "stays as it is. Useful for a PC to reach remotely." \
-         "a batteria resta tutto com'e'. Utile per un PC da raggiungere da remoto."
-    if chiedi_sn accesso.niente-sospensione "Never sleep on mains power?" "Mai sospendere con l'alimentatore?" "$def_sosp"; then
-        niente_sospensione_coperchio
-        niente_sospensione_desktop
-    fi
-    info "Protections: sshd, network, Docker and connector never killed when memory runs out; reboot by itself" \
-         "Protezioni: sshd, rete, Docker e connector mai uccisi per memoria esaurita; riavvio da solo dopo"
-    info "after a kernel crash (kernel.panic = 20)." "un crash del kernel (kernel.panic = 20)."
-    if chiedi_sn accesso.protezioni "Turn on the remote access protections?" "Attivare le protezioni dell'accesso remoto?" S; then
-        if [ "$SUDO_OK" = 1 ]; then
-            # esce con 1 se qualcosa non risulta protetto: lo dice lui, non ferma la sezione
-            bash "$LINUX_SETUP_DIR/tools/remote-protections.sh" ${args[@]+"${args[@]}"} \
-                || avviso "Remote access protections: something to check (see above)." \
-                          "Protezioni dell'accesso remoto: qualcosa da controllare (vedi sopra)."
-        else
-            per_admin "sudo bash $LINUX_SETUP_DIR/tools/remote-protections.sh ${args[*]:-}   # (agents-linux-setup)"
+    if profilo_remoto; then
+        # remoto: a PC to reach stays awake on mains power
+        def_sosp=S
+        info "No sleep: on mains power the PC does not go to sleep (lid closed or idle); on battery everything" \
+             "Niente sospensione: con l'alimentatore il PC non si sospende (coperchio chiuso o inattivita');"
+        info "stays as it is. Useful for a PC to reach remotely." \
+             "a batteria resta tutto com'e'. Utile per un PC da raggiungere da remoto."
+        if chiedi_sn accesso.niente-sospensione "Never sleep on mains power?" "Mai sospendere con l'alimentatore?" "$def_sosp"; then
+            niente_sospensione_coperchio
+            niente_sospensione_desktop
+        fi
+        info "Protections: sshd, network, Docker and connector never killed when memory runs out; reboot by itself" \
+             "Protezioni: sshd, rete, Docker e connector mai uccisi per memoria esaurita; riavvio da solo dopo"
+        info "after a kernel crash (kernel.panic = 20)." "un crash del kernel (kernel.panic = 20)."
+        if chiedi_sn accesso.protezioni "Turn on the remote access protections?" "Attivare le protezioni dell'accesso remoto?" S; then
+            if [ "$SUDO_OK" = 1 ]; then
+                # esce con 1 se qualcosa non risulta protetto: lo dice lui, non ferma la sezione
+                bash "$LINUX_SETUP_DIR/tools/remote-protections.sh" ${args[@]+"${args[@]}"} \
+                    || avviso "Remote access protections: something to check (see above)." \
+                              "Protezioni dell'accesso remoto: qualcosa da controllare (vedi sopra)."
+            else
+                per_admin "sudo bash $LINUX_SETUP_DIR/tools/remote-protections.sh ${args[*]:-}   # (agents-pc-setup)"
+            fi
         fi
     fi
     if [ "$connector" = 1 ] || docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
@@ -393,10 +450,10 @@ sezione_remote_access() {
     if ha gnome-keyring-daemon; then
         installa_strumento unlock-keyring
     fi
-    if [ "$RUOLO" = pc ]; then
+    if [ "$RUOLO" = pc ] && profilo_postazione; then
         info "Remmina: client for remote desktops (VNC and RDP), also through an ssh tunnel." \
              "Remmina: client per i desktop remoti (VNC e RDP), anche attraverso un tunnel ssh."
-        if chiedi_sn accesso.remmina "Install Remmina?" "Installare Remmina?" S; then
+        if chiedi_sn accesso.remmina "Install Remmina?" "Installare Remmina?" N; then
             installa_se_esistono remmina remmina-plugin-vnc remmina-plugin-rdp
         fi
         pc_remoti

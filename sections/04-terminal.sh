@@ -20,7 +20,8 @@ sezione_terminal() {
          "Avvii automatici: ogni terminale (anche ssh) apre la sessione tmux \"$sess\", che parte"
     info "at boot and restarts if it dies; on the pc the terminal opens already attached at graphical login." \
          "all'accensione e riparte se cade; sul pc il terminale si apre gia' collegato all'accesso grafico."
-    if chiedi_sn terminale.autostart "Install the tmux autostarts?" "Installare gli avvii automatici di tmux?" S; then
+    # the session at boot is for the PC that works (remoto); a postazione only needs the configuration
+    if chiedi_sn terminale.autostart "Install the tmux autostarts?" "Installare gli avvii automatici di tmux?" "$(profilo_remoto && echo S || echo N)"; then
         modo=--autostart
         auto=si
     fi

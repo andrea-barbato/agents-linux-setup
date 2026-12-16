@@ -17,7 +17,7 @@ Italiano · [English](GUIDA.en.md)
 **Due livelli.** Questo repository è il livello **pubblico**: tutto quello che vale per qualsiasi PC
 (programmi, protezioni, tmux, accesso remoto, agent da terminale). Il livello **privato** (un tuo
 repository a parte) aggiunge il resto: nomi dei PC, configurazioni ssh e database di lavoro, lanciatori
-del pannello che puntano a cose tue. Si aggancia con `~/.config/agents-linux-setup/after.sh`, che `setup.sh`
+del pannello che puntano a cose tue. Si aggancia con `~/.config/agents-pc-setup/after.sh`, che `setup.sh`
 lancia alla fine (vedi il [README](../README.md#livello-privato)).
 
 **Due ruoli.**
@@ -27,7 +27,7 @@ lancia alla fine (vedi il [README](../README.md#livello-privato)).
   nella home e stampa i comandi da mandare a chi amministra il PC.
 
 **Domande una volta sola.** Ogni sezione chiede prima se farla, e ogni scelta resta in
-`~/.config/agents-linux-setup/scelte` (righe `chiave=valore`). Rilanciando `./setup.sh` non chiede di nuovo e
+`~/.config/agents-pc-setup/scelte` (righe `chiave=valore`). Rilanciando `./setup.sh` non chiede di nuovo e
 non tocca quello che è già a posto; `--ask` richiede tutto.
 
 **Due lingue.** All'inizio `setup.sh` chiede la lingua (English / Italiano) e se la ricorda: `login.sh`,
@@ -269,10 +269,10 @@ remote-desktop status                    # desktop remoto
 | `/etc/apt/keyrings/*.gpg`, `/etc/apt/sources.list.d/*.list` | repository aggiunti (GitHub CLI, Chrome, Mozilla, Docker, Microsoft, Kubernetes, PostgreSQL, pgAdmin, Twingate, Tailscale) |
 | `/etc/apt/preferences.d/mozilla` | Firefox dal repository di Mozilla |
 | `/etc/systemd/zram-generator.conf`, `/etc/default/earlyoom`, `/etc/sysctl.d/90-memory-pressure.conf`, `/usr/local/bin/earlyoom-notify` | memoria esaurita |
-| `/etc/ssh/sshd_config.d/05-agents-linux-setup.conf` | ssh solo a chiave |
+| `/etc/ssh/sshd_config.d/05-agents-pc-setup.conf` | ssh solo a chiave |
 | `/etc/systemd/system/*.service.d/90-remote-access-oom.conf`, `protect-twingate-oom.service` | accesso remoto mai ucciso per memoria |
 | `/etc/sysctl.d/90-panic-reboot.conf` | riavvio dopo un crash del kernel |
-| `/etc/systemd/logind.conf.d/90-lid-ac.conf`, `/etc/dconf/db/gdm.d/90-agents-linux-setup-power` | niente sospensione con l'alimentatore |
+| `/etc/systemd/logind.conf.d/90-lid-ac.conf`, `/etc/dconf/db/gdm.d/90-agents-pc-setup-power` | niente sospensione con l'alimentatore |
 | `/etc/docker/daemon.json` | Docker fisso su 172.17.0.1 (solo se non c'era) |
 | `/etc/systemd/system/tmux-save-at-shutdown-<utente>.service` | salvataggio della griglia tmux allo spegnimento |
 | `/etc/sysctl.d/60-agy-userns.conf` | sandbox di agy (solo se scelto) |

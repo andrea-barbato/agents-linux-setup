@@ -23,7 +23,7 @@ memoria_sistema() {
     local politica=desktop-first
     [ "$RUOLO" = server ] && politica=agents-first
     if [ "$SUDO_OK" != 1 ]; then
-        per_admin "sudo apt install -y earlyoom systemd-zram-generator   # $(t "out of memory; full setup: tools/system-memory.sh of agents-linux-setup" "memoria esaurita; configurazione completa: tools/system-memory.sh di agents-linux-setup")"
+        per_admin "sudo apt install -y earlyoom systemd-zram-generator   # $(t "out of memory; full setup: tools/system-memory.sh of agents-pc-setup" "memoria esaurita; configurazione completa: tools/system-memory.sh di agents-pc-setup")"
         return 0
     fi
     info "zram (compressed swap in RAM) + earlyoom (closes ONE process before the PC freezes), policy $politica." \

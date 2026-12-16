@@ -14,8 +14,8 @@ l'`AGENTS.md` del repository).
 | **postazione** | apre gli altri PC | chiave ssh, client della rete (WireGuard, Tailscale, Twingate), le icone dei PC remoti, un terminale comodo |
 | **entrambi** | tutte e due le cose | le due liste insieme |
 
-Sul Mac i profili ci sono già (`./mac/setup.sh --profile …`). Su Ubuntu `./setup.sh` passa ancora per
-tutte le sezioni del ruolo `pc` o `server`, ognuna con la sua domanda: i profili arrivano.
+Si sceglie al primo giro: `./setup.sh --profile …` su Ubuntu, `./mac/setup.sh --profile …` sul Mac. Su
+Ubuntu le sezioni fuori dal profilo sono extra: chieste con la risposta no.
 
 ## Già nell'installazione
 

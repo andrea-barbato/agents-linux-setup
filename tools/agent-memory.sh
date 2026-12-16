@@ -30,7 +30,7 @@
 #   blocco <!-- memguard:start --> ... <!-- memguard:end --> da ~/.codex/AGENTS.md.
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 # (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
@@ -58,7 +58,7 @@ CAP="${CAP_GB}G"
 
 HOOK_CONTENT=$(cat <<'HOOK_EOF'
 #!/bin/bash
-# memguard.sh — hook PreToolUse(Bash) di Claude Code, scritto da agents-linux-setup/tools/agent-memory.sh.
+# memguard.sh — hook PreToolUse(Bash) di Claude Code, scritto da agents-pc-setup/tools/agent-memory.sh.
 # Ferma i comandi pesanti quando la macchina e' senza memoria, cosi' il kernel non deve chiudere niente.
 # Input: JSON su stdin (tool_input.command). Output: JSON solo quando serve; niente = via libera.
 # Thresholds: MEMGUARD_HARD_MB (deny, default 512), MEMGUARD_SOFT_MB (warn, default 2048); on a PC with

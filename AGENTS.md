@@ -13,7 +13,8 @@ This repository sets up a PC for coding agents: Ubuntu (22.04, 24.04, 26.04 and 
    how much RAM, an HDD or an SSD? How will the other PCs reach it (the home router's VPN such as
    WireGuard on a FRITZ!Box, Twingate, Tailscale)?
 3. Look at what is there already: `./verify.sh` on Ubuntu (read only, no sudo); the saved answers in
-   `~/.config/agents-linux-setup/scelte` (Ubuntu) or `~/.config/agents-pc-setup/scelte` (macOS).
+   `~/.config/agents-pc-setup/scelte` (on PCs set up before the rename, `~/.config/agents-linux-setup` is a
+   link to it).
 4. Propose the profile and the extras with the exact commands (`./setup.sh --section NAME`,
    `./mac/setup.sh --profile …`, `gh repo clone andrea-barbato/<tool>` + its `install.sh`), saying why
    each one fits this PC. Do not suggest the memory protections for a `postazione`; do suggest them on a

@@ -17,7 +17,7 @@
 #           e "agentMode": "accept-edits" nel settings.json di agy.
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 # (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
@@ -41,7 +41,7 @@ fi
 command -v bwrap >/dev/null || sudo apt-get install -y -q bubblewrap
 command -v jq >/dev/null || sudo apt-get install -y -q jq
 
-printf '%s\n' "# Scritto da agents-linux-setup/tools/agy-sandbox.sh: agy (Antigravity) in modalita' auto usa una" \
+printf '%s\n' "# Scritto da agents-pc-setup/tools/agy-sandbox.sh: agy (Antigravity) in modalita' auto usa una" \
     "# sandbox a namespace utente e la considera disponibile solo con questo valore a 0." \
     "kernel.apparmor_restrict_unprivileged_userns = 0" | sudo tee "$SYSCTL_FILE" >/dev/null
 sudo sysctl -q -p "$SYSCTL_FILE"

@@ -44,7 +44,7 @@ set -euo pipefail
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
 # file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui). Con sudo HOME puo'
 # essere quella di root: allora vale LINUX_SETUP_LANG (lo passa il setup) o la lingua del sistema.
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
@@ -209,7 +209,7 @@ echo "🛡️ 1. $(t "Remote access services to oom_score_adj -1000 (without res
 for u in "${UNITS[@]}"; do
     unit_exists "$u" || continue
     sudo mkdir -p "/etc/systemd/system/$u.service.d"
-    printf '[Service]\n# accesso remoto: mai ucciso per memoria esaurita (agents-linux-setup/tools/remote-protections.sh)\nOOMScoreAdjust=-1000\n' \
+    printf '[Service]\n# accesso remoto: mai ucciso per memoria esaurita (agents-pc-setup/tools/remote-protections.sh)\nOOMScoreAdjust=-1000\n' \
         | sudo tee "/etc/systemd/system/$u.service.d/$DROPIN_NAME" >/dev/null
     for p in $(unit_pids "$u"); do
         echo -1000 | sudo tee "/proc/$p/oom_score_adj" >/dev/null 2>&1 || true
@@ -222,7 +222,7 @@ if has_docker; then
     echo "🔌 2. $(t "Twingate containers: protect-twingate-oom service..." "Container Twingate: servizio protect-twingate-oom...")"
     sudo tee "$WATCHER_BIN" >/dev/null <<'EOF'
 #!/bin/bash
-# Scritto da agents-linux-setup/tools/remote-protections.sh: porta a oom_score_adj -1000 i processi dei
+# Scritto da agents-pc-setup/tools/remote-protections.sh: porta a oom_score_adj -1000 i processi dei
 # container del connector Twingate (nome twingate-* o immagine twingate/connector), subito e a ogni avvio.
 set -u
 protect() {
@@ -267,7 +267,7 @@ fi
 
 echo "🔁 3. $(t "Kernel crash: reboot by itself after 20 seconds..." "Crash del kernel: riavvio da solo dopo 20 secondi...")"
 sudo tee "$PANIC_CONF" >/dev/null <<'EOF'
-# Scritto da agents-linux-setup/tools/remote-protections.sh: rilancialo per aggiornarlo.
+# Scritto da agents-pc-setup/tools/remote-protections.sh: rilancialo per aggiornarlo.
 # Dopo un crash del kernel (panic) riavvia da solo in 20 secondi: il PC torna raggiungibile senza
 # nessuno davanti. Il log del crash resta in /var/lib/systemd/pstore.
 kernel.panic = 20
@@ -283,7 +283,7 @@ if [ "$NO_SLEEP" -eq 1 ]; then
     sudo tee "$LID_DROPIN" >/dev/null <<'EOF'
 [Login]
 # Con l'alimentatore il coperchio chiuso non sospende: il PC resta raggiungibile da remoto
-# (agents-linux-setup/tools/remote-protections.sh). A batteria vale HandleLidSwitch, cioe' suspend.
+# (agents-pc-setup/tools/remote-protections.sh). A batteria vale HandleLidSwitch, cioe' suspend.
 HandleLidSwitchExternalPower=ignore
 EOF
     # rilegge la configurazione senza chiudere le sessioni
