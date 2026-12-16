@@ -143,6 +143,10 @@ The choices are in `~/.config/agents-pc-setup/scelte` (one `chiave=valore`, i.e.
 each): you can also delete them by hand. Each section can also be run on its own:
 `./sections/04-terminal.sh`.
 
+Running it again, the new answers replace the old ones (the profile too: `--profile`). The setup **never
+uninstalls anything**: to remove something there are the commands in
+[what to install → Removing something](docs/STRUMENTI.en.md#removing-something).
+
 ## Private layer
 
 Whatever is yours alone (PC names, `~/.ssh/config`, pgAdmin servers, PWA launchers, work projects) goes
