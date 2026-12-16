@@ -39,6 +39,8 @@ cd agents-pc-setup && ./mac/setup.sh --profile entrambi
 ```
 
 It installs Homebrew if missing, asks the language and saves the answers in `~/.config/agents-pc-setup/scelte`.
+Updating, with no questions and only what is there: `./mac/update.sh` (Homebrew, Codex, Claude Code, agy,
+the cloned `agents-*` tools, tmux and global rules; macOS updates are only listed).
 
 ## What to install: ask an agent
 
