@@ -41,7 +41,7 @@ SEZIONI=(
     "terminal|pc server|RP|tmux: mouse, clipboard, session at boot, restore|tmux: mouse, appunti, sessione all'accensione, ripristino"
     "protections|pc server|R|memory exhaustion (zram, earlyoom), defences for the agents, NVIDIA|memoria esaurita (zram, earlyoom), difese per gli agent, NVIDIA"
     "remote-access|pc server|RP|remoto: ssh with keys, a way in, no sleep; postazione: network clients, remote PC icons|remoto: ssh con le chiavi, una strada per entrare, niente sospensione; postazione: client di rete, icone dei PC remoti"
-    "agents|pc server|R|Claude Code, Codex, agy, the global rules and the personal tools|Claude Code, Codex, agy, le regole globali e gli strumenti personali"
+    "agents|pc server|RP|which agents (Claude Code, Codex, agy: zero, one or more), the global rules; remoto: the personal tools|quali agent (Claude Code, Codex, agy: nessuno, uno o piu'), le regole globali; remoto: gli strumenti personali"
     "programs|pc server|-|development, PostgreSQL, Azure and Kubernetes, office, Discord, API clients|sviluppo, PostgreSQL, Azure e Kubernetes, ufficio, Discord, client API"
     "remote-desktop|server|-|light desktop over VNC, off until needed|desktop leggero via VNC, spento finche' non serve"
 )

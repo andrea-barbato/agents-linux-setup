@@ -22,7 +22,7 @@ On Ubuntu the sections outside the profile are extras: asked with the answer no.
 | What | What for | Profile |
 |---|---|---|
 | **tmux** | the agents stay alive when you close the terminal; from remote you find the same layout; saved every 15 minutes and restored after a reboot ([guide](tmux.en.md)) | remoto (with the session at boot), postazione (configuration only) |
-| **Claude Code, Codex, agy** | the agents | remoto |
+| **Claude Code, Codex, agy** | the agents: you pick none, one or more | remoto (all three proposed), postazione (Claude Code proposed, to ask it for help) |
 | **global rules** (`tools/agent-rules.sh`) | in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`: scripts and agent files in English, sudo only in a tmux window, provenance at the end of pull requests | remoto |
 | **claude-account** ([agents-account-switcher](https://github.com/andrea-barbato/agents-account-switcher)) | several Claude Code subscriptions on the same PC, with the same history and configuration | remoto, with Claude |
 | **chat search** ([agents-chat-search](https://github.com/andrea-barbato/agents-chat-search)) | searches and reads the Claude Code, Codex, Copilot and agy chats from the terminal; the provenance rule uses it to find the chat | remoto |

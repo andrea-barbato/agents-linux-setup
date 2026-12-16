@@ -39,6 +39,7 @@ claude_code() {
         ok "Claude Code already installed: $v (it updates itself)" "Claude Code gia' installato: $v (si aggiorna da solo)"
         return 0
     fi
+    # every profile: on a postazione too, to ask it for help (it reads AGENTS.md of this repository)
     chiedi_sn agenti.claude "Install Claude Code?" "Installare Claude Code?" S || return 0
     esegui_installer "Claude Code" https://claude.ai/install.sh
     ha claude && ok "Claude Code: $(claude --version 2>/dev/null)"
@@ -53,7 +54,8 @@ codex_cli() {
         ok "Codex already installed: $v" "Codex gia' installato: $v"
         return 0
     fi
-    chiedi_sn agenti.codex "Install Codex CLI (OpenAI)?" "Installare Codex CLI (OpenAI)?" S || return 0
+    # proposed on the PC that works (remoto); on a postazione the answer starts from no
+    chiedi_sn agenti.codex "Install Codex CLI (OpenAI)?" "Installare Codex CLI (OpenAI)?" "$(profilo_remoto && echo S || echo N)" || return 0
     assicura_node
     passo "npm install -g @openai/codex"
     npm install -g --silent @openai/codex >/dev/null || { avviso "Codex not installed: try again with npm install -g @openai/codex" "Codex non installato: riprova con npm install -g @openai/codex"; return 0; }
@@ -66,7 +68,7 @@ agy_cli() {
         v="$(agy --version 2>/dev/null | head -1)" || true
         ok "agy (Antigravity) already installed: $v" "agy (Antigravity) gia' installato: $v"
     else
-        chiedi_sn agenti.agy "Install agy (Google's Antigravity CLI)?" "Installare agy (Antigravity CLI di Google)?" S || return 0
+        chiedi_sn agenti.agy "Install agy (Google's Antigravity CLI)?" "Installare agy (Antigravity CLI di Google)?" "$(profilo_remoto && echo S || echo N)" || return 0
         # l'installer verifica l'hash SHA-512 del pacchetto prima di installarlo
         esegui_installer "agy (Antigravity)" https://antigravity.google/cli/install.sh --compressed
         ha agy || return 0
@@ -240,7 +242,7 @@ sezione_agents() {
     info "switch, automatic Codex resume, chatport, chat search), in $CARTELLA_CODICE." \
          "di Claude, ripresa automatica di Codex, chatport, ricerca nelle chat), in $CARTELLA_CODICE."
     if chiedi_sn agenti.personali "Install the personal tools of $GITHUB_PROPRIETARIO?" \
-            "Installare gli strumenti personali di $GITHUB_PROPRIETARIO?" S; then
+            "Installare gli strumenti personali di $GITHUB_PROPRIETARIO?" "$(profilo_remoto && echo S || echo N)"; then
         scegli_strumenti_personali
         [ "${#STRUMENTI_PERSONALI[@]}" -eq 0 ] || strumenti_personali
     fi

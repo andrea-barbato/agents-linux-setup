@@ -300,10 +300,14 @@ if remote_profile; then
     note "✅ $(t "reachable: ssh" "raggiungibile: ssh") ($REPLY_CHOICE)"
 fi
 
-# ---------- 4. agents (remoto) ----------
+# ---------- 4. agents (every profile: zero, one or more) ----------
+# Claude Code is proposed everywhere (on a postazione too, to ask it for help: it reads AGENTS.md);
+# Codex and agy on the Mac that works (remoto).
 AGENTS_DONE=""
-if remote_profile; then
+def_others=N; remote_profile && def_others=S
+{
     title "Agents" "Agent"
+    info "Which agents: none, one or more of Claude Code, Codex, agy." "Quali agent: nessuno, uno o piu' tra Claude Code, Codex, agy."
     run_installer() {  # $1 name, $2 https URL: download to a file, then run it (never half a script)
         local f rc
         f="$(mktemp)"
@@ -324,21 +328,24 @@ if remote_profile; then
             tmp="$(mktemp)" && jq '.cleanupPeriodDays = 73000' "$s" > "$tmp" && mv "$tmp" "$s" && ok "Claude Code: chats never deleted" "Claude Code: chat mai cancellate"
         fi
     fi
-    if ask_yn agenti.codex "Install Codex CLI?" "Installare Codex CLI?" S; then
+    if ask_yn agenti.codex "Install Codex CLI?" "Installare Codex CLI?" "$def_others"; then
         if ! has codex; then step "npm install -g @openai/codex"; npm install -g --silent @openai/codex >/dev/null || warn "Codex not installed" "Codex non installato"; fi
         has codex && ok "Codex: $(codex --version 2>/dev/null)" && AGENTS_DONE="$AGENTS_DONE codex"
     fi
-    if ask_yn agenti.agy "Install agy (Antigravity CLI)?" "Installare agy (Antigravity CLI)?" S; then
+    if ask_yn agenti.agy "Install agy (Antigravity CLI)?" "Installare agy (Antigravity CLI)?" "$def_others"; then
         has agy || run_installer "agy (Antigravity)" https://antigravity.google/cli/install.sh || warn "agy not installed" "agy non installato"
         hash -r
         has agy && ok "agy: $(agy --version 2>/dev/null | head -n 1)" && AGENTS_DONE="$AGENTS_DONE agy"
     fi
     # the global rules of every agent (English, sudo through tmux, provenance in pull requests)
-    bash "$QUI/tools/agent-rules.sh" | sed 's/^/   /'
+    [ -z "$AGENTS_DONE" ] || bash "$QUI/tools/agent-rules.sh" | sed 's/^/   /'
     note "✅ $(t agents agent):${AGENTS_DONE:- $(t none nessuno)}"
-    info "Log in to each agent: claude, codex, agy (each asks the first time)." \
-         "Fai l'accesso a ogni agent: claude, codex, agy (ognuno lo chiede la prima volta)."
+    [ -n "$AGENTS_DONE" ] && info "Log in to each agent:$AGENTS_DONE (each asks the first time)." \
+                                  "Fai l'accesso a ogni agent:$AGENTS_DONE (ognuno lo chiede la prima volta)."
+    true
+}
 
+if remote_profile; then
     # ---------- 5. personal tools (remoto) ----------
     title "Personal tools of $GITHUB_OWNER" "Strumenti personali di $GITHUB_OWNER"
     def_claude=N; case " $AGENTS_DONE " in *" claude "*) def_claude=S ;; esac
