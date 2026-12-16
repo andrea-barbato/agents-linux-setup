@@ -332,11 +332,12 @@ EOF
 # scrive una .app: $1 percorso .app, $2 id del PC (vuoto per il lanciatore del menu), resto = comando
 # che l'eseguibile "run" deve lanciare dentro kitty (dopo le opzioni).
 scrivi_app() {
-    local app="$1" id="$2" nome classe kitty mapriga=""
+    local app="$1" id="$2" nome kitty mapriga=""
     shift 2
     nome="$(basename "$app" .app)"
     kitty="$(trova_kitty)"
-    classe="remote-pcs${id:+-$id}"
+    # --class/--single-instance/--instance-group sono di Linux/X11: su macOS kitty non li ha (uscirebbe
+    # con "Unknown flag"). Qui bastano --title, --config e l'override del tasto delle porte.
     [ -n "$id" ] && mapriga="-o 'map $TASTO_PORTE launch --type=overlay \"$SE\" ports $id'"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -346,8 +347,8 @@ scrivi_app() {
         echo "#!/bin/bash"
         echo "# $SCRITTO"
         if [ -n "$kitty" ]; then
-            printf 'exec %q --single-instance=no --instance-group %q --class %q --config %q %s' \
-                "$kitty" "$classe" "$classe" "$KITTY_CONF" "$mapriga"
+            printf 'exec %q --title %q --config %q %s' \
+                "$kitty" "$nome" "$KITTY_CONF" "$mapriga"
             printf ' %q' "$@"
             echo
         else
