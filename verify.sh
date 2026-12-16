@@ -184,6 +184,10 @@ v_browser() {
     else
         v_ko "Firefox not installed" "Firefox non installato"
     fi
+    # Edge: before it came with the "microsoft" group of the programs
+    if [ "$ARCH" = amd64 ] && [ "$(scelta_o browser.edge programmi.microsoft)" = si ]; then
+        strumento microsoft-edge "Microsoft Edge" microsoft-edge --version
+    fi
 }
 
 v_terminal() {
@@ -372,27 +376,43 @@ v_agents() {
     fi
 }
 
+# voce GROUP ITEM OLD_KEY — 0 if ITEM of GROUP is chosen: its own key (programmi.GROUP.ITEM), or else
+# the old group (OLD_KEY) for PCs set up before the lists
+voce() { [ "$(scelta_o "programmi.$1.$2" "$3")" = si ]; }
+
 v_programs() {
+    local cloud db
     intestazione programs "pc server" || return 0
-    if [ "$(scelta programmi.sviluppo)" = si ]; then
-        strumento docker Docker docker --version
-        id -nG "$USER" | grep -w docker >/dev/null && v_ok "$USER in the docker group" "$USER nel gruppo docker" \
-            || v_warn "$USER is not in the docker group (or a new login is needed)" "$USER non e' nel gruppo docker (o serve un nuovo accesso)"
+    if [[ "$(command -v node 2>/dev/null)" == "$HOME/.nvm/"* ]] || ha node; then
         strumento pnpm "pnpm (corepack)" pnpm --version
-        strumento pipx pipx pipx --version
-        strumento psql "$(t "PostgreSQL client" "client PostgreSQL")" psql --version
-        [ "$RUOLO" = pc ] && strumento code "VS Code" code --version
+    fi
+    if [ "$(scelta programmi.sviluppo)" = si ]; then
+        if voce sviluppo docker programmi.sviluppo; then
+            strumento docker Docker docker --version
+            id -nG "$USER" | grep -w docker >/dev/null && v_ok "$USER in the docker group" "$USER nel gruppo docker" \
+                || v_warn "$USER is not in the docker group (or a new login is needed)" "$USER non e' nel gruppo docker (o serve un nuovo accesso)"
+        fi
+        voce sviluppo python programmi.sviluppo && strumento pipx pipx pipx --version
+        [ "$RUOLO" = pc ] && voce sviluppo vscode programmi.sviluppo && strumento code "VS Code" code --version
     else
         v_info "development tools not chosen" "strumenti di sviluppo non scelti"
     fi
-    if [ "$(scelta programmi.microsoft)" = si ]; then
-        strumento az "Azure CLI" az version --query '"azure-cli"' -o tsv
-        strumento func "Azure Functions Core Tools" func --version
-        strumento kubectl kubectl kubectl version --client
-        if [ "$RUOLO" = pc ]; then
-            [ "$ARCH" = amd64 ] && strumento microsoft-edge "Microsoft Edge" microsoft-edge --version
+    # PostgreSQL: before the lists psql was in "sviluppo" and pgAdmin in "microsoft"
+    db="$(scelta programmi.database)"
+    if [ -z "$db" ]; then
+        if [ "$(scelta programmi.sviluppo)" = si ] || [ "$(scelta programmi.microsoft)" = si ]; then db=si; fi
+    fi
+    if [ "$db" = si ]; then
+        voce database psql programmi.sviluppo && strumento psql "$(t "PostgreSQL client" "client PostgreSQL")" psql --version
+        if [ "$RUOLO" = pc ] && voce database pgadmin programmi.microsoft; then
             installato pgadmin4-desktop && v_ok "pgAdmin" || v_ko "pgAdmin not installed" "pgAdmin non installato"
         fi
+    fi
+    cloud="$(scelta_o programmi.cloud programmi.microsoft)"
+    if [ "$cloud" = si ]; then
+        voce cloud az programmi.microsoft && strumento az "Azure CLI" az version --query '"azure-cli"' -o tsv
+        voce cloud func programmi.microsoft && strumento func "Azure Functions Core Tools" func --version
+        voce cloud kubectl programmi.microsoft && strumento kubectl kubectl kubectl version --client
     fi
     [ "$RUOLO" = pc ] || return 0
     if [ "$(scelta programmi.ufficio)" = si ]; then
@@ -401,9 +421,9 @@ v_programs() {
             onlyoffice) flatpak info org.onlyoffice.desktopeditors >/dev/null 2>&1 && v_ok "OnlyOffice (Flathub)" \
                             || v_ko "OnlyOffice not installed" "OnlyOffice non installato" ;;
         esac
-        strumento vlc VLC vlc --version
-        strumento copyq CopyQ copyq --version
-        strumento timeshift Timeshift timeshift --version
+        voce ufficio vlc programmi.ufficio && strumento vlc VLC vlc --version
+        voce ufficio copyq programmi.ufficio && strumento copyq CopyQ copyq --version
+        voce ufficio timeshift programmi.ufficio && strumento timeshift Timeshift timeshift --version
     fi
     if [ "$(scelta programmi.discord)" = si ]; then
         { flatpak info com.discordapp.Discord >/dev/null 2>&1 || installato discord; } && v_ok "Discord" \
@@ -413,6 +433,7 @@ v_programs() {
         bruno) flatpak info com.usebruno.Bruno >/dev/null 2>&1 && v_ok "Bruno (Flathub)" || v_ko "Bruno not installed" "Bruno non installato" ;;
         postman) flatpak info com.getpostman.Postman >/dev/null 2>&1 && v_ok "Postman (Flathub)" || v_ko "Postman not installed" "Postman non installato" ;;
     esac
+    return 0
 }
 
 v_remote_desktop() {
