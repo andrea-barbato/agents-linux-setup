@@ -1,6 +1,6 @@
 #!/bin/bash
 # twingate-connector — crea e tiene in piedi il connector Twingate in Docker su questo PC.
-# Installato in ~/.local/bin da agents-linux-setup (sezione remote-access). Niente sudo: basta il gruppo docker.
+# Installato in ~/.local/bin da agents-pc-setup (sezione remote-access). Niente sudo: basta il gruppo docker.
 #
 # Il connector apre la strada dalla rete Twingate a questo PC: la risorsa Twingate punta a 172.17.0.1
 # (il PC visto da dentro Docker) con un alias, per esempio mio-pc.internal, e porta 22.
@@ -29,7 +29,7 @@
 set -euo pipefail
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
 # file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui)
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 USER="${USER:-$(id -un)}"
@@ -249,7 +249,7 @@ cmd_watch() {
 cmd_install_watchdog() {
     mkdir -p "$UNIT_DIR"
     cat > "$UNIT_DIR/$UNIT.service" <<EOF
-# Scritto da twingate-connector install-watchdog (agents-linux-setup)
+# Scritto da twingate-connector install-watchdog (agents-pc-setup)
 [Unit]
 Description=$(t "Restarts the Twingate connector if it is stuck" "Riavvia il connector Twingate se e' bloccato")
 
@@ -258,7 +258,7 @@ Type=oneshot
 ExecStart=$SELF watch
 EOF
     cat > "$UNIT_DIR/$UNIT.timer" <<EOF
-# Scritto da twingate-connector install-watchdog (agents-linux-setup)
+# Scritto da twingate-connector install-watchdog (agents-pc-setup)
 [Unit]
 Description=$(t "Checks the Twingate connector every 5 minutes" "Controlla il connector Twingate ogni 5 minuti")
 

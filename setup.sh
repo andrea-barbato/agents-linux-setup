@@ -4,17 +4,19 @@
 # terminale.
 #
 # Prima domanda: la lingua (English / Italiano); poi "Prima di iniziare" (distribuzioni supportate,
-# cifratura del disco, cavo, BIOS), poi il ruolo. Due ruoli: pc (portatile o fisso con il
+# cifratura del disco, cavo, BIOS), poi il ruolo e il profilo (remoto, postazione, entrambi: le sezioni
+# fuori dal profilo sono extra, chieste con il no). Due ruoli: pc (portatile o fisso con il
 # desktop XFCE) e server (senza schermo, raggiunto da remoto; anche SENZA sudo: allora fa solo la parte
 # nella home e stampa i comandi per l'admin).
-# Ogni sezione prima chiede se farla; le risposte restano in ~/.config/agents-linux-setup/scelte, cosi' un
+# Ogni sezione prima chiede se farla; le risposte restano in ~/.config/agents-pc-setup/scelte, cosi' un
 # secondo giro non richiede niente. Rilanciabile: quello che e' gia' a posto non viene toccato.
-# Alla fine: riepilogo, accessi guidati (login.sh) e, se c'e', ~/.config/agents-linux-setup/after.sh.
+# Alla fine: riepilogo, accessi guidati (login.sh) e, se c'e', ~/.config/agents-pc-setup/after.sh.
 #
 # Uso:  ./setup.sh                    tutte le sezioni del ruolo
 #       ./setup.sh --section NOME     solo quella sezione (si puo' ripetere)
 #       ./setup.sh --ask              richiede anche le scelte gia' salvate (lingua compresa)
 #       ./setup.sh --defaults         nessuna domanda: scelte salvate o, se mancano, le predefinite
+#       ./setup.sh --profile P        profilo senza domanda: remoto, postazione, entrambi
 #       ./setup.sh --role pc|server   ruolo senza domanda
 #       ./setup.sh --no-sudo          solo la parte nella home, anche se sudo c'e'
 #       ./setup.sh --lang en|it       lingua senza domanda (resta salvata)
@@ -30,17 +32,18 @@ for f in "$QUI"/sections/[0-9][0-9]-*.sh; do
     . "$f"
 done
 
-# nome|ruoli|domanda predefinita sul pc|sul server|description|descrizione
+# nome|ruoli|profili in cui e' di base (R remoto, P postazione; - extra)|description|descrizione
+# Fuori dal profilo una sezione e' un extra: la domanda parte da "no" (una risposta salvata vince).
 SEZIONI=(
-    "base|pc server|S|S|updates, basic tools, no snap, GitHub CLI, HWE kernel|aggiornamenti, strumenti di base, niente snap, GitHub CLI, kernel HWE"
-    "desktop|pc|S|-|XFCE in the Ubuntu style: panel, theme, ~/.xsessionrc|XFCE in stile Ubuntu: pannello, tema, ~/.xsessionrc"
-    "browser|pc|S|-|Google Chrome and Firefox|Google Chrome e Firefox"
-    "terminal|pc server|S|S|tmux: mouse, clipboard, session at boot, restore|tmux: mouse, appunti, sessione all'accensione, ripristino"
-    "protections|pc server|S|S|memory exhaustion (zram, earlyoom), defences for the agents, NVIDIA|memoria esaurita (zram, earlyoom), difese per gli agent, NVIDIA"
-    "remote-access|pc server|N|S|ssh with keys, Twingate or Tailscale, remote PC icons, no sleep, reboot after a crash|ssh con le chiavi, Twingate o Tailscale, icone dei PC remoti, niente sospensione, riavvio dopo un crash"
-    "agents|pc server|S|S|Claude Code, Codex, agy, Copilot CLI and the personal tools|Claude Code, Codex, agy, Copilot CLI e gli strumenti personali"
-    "programs|pc server|S|S|development, Microsoft work apps, office, Discord, API clients|sviluppo, lavoro Microsoft, ufficio, Discord, client API"
-    "remote-desktop|server|-|N|light desktop over VNC, off until needed|desktop leggero via VNC, spento finche' non serve"
+    "base|pc server|RP|updates, basic tools, no snap, GitHub CLI, HWE kernel|aggiornamenti, strumenti di base, niente snap, GitHub CLI, kernel HWE"
+    "desktop|pc|-|XFCE in the Ubuntu style: panel, theme, ~/.xsessionrc (PCs with little RAM, XFCE users)|XFCE in stile Ubuntu: pannello, tema, ~/.xsessionrc (PC con poca RAM, chi usa XFCE)"
+    "browser|pc|-|Google Chrome, Firefox and Edge|Google Chrome, Firefox ed Edge"
+    "terminal|pc server|RP|tmux: mouse, clipboard, session at boot, restore|tmux: mouse, appunti, sessione all'accensione, ripristino"
+    "protections|pc server|R|memory exhaustion (zram, earlyoom), defences for the agents, NVIDIA|memoria esaurita (zram, earlyoom), difese per gli agent, NVIDIA"
+    "remote-access|pc server|RP|remoto: ssh with keys, a way in, no sleep; postazione: network clients, remote PC icons|remoto: ssh con le chiavi, una strada per entrare, niente sospensione; postazione: client di rete, icone dei PC remoti"
+    "agents|pc server|R|Claude Code, Codex, agy, the global rules and the personal tools|Claude Code, Codex, agy, le regole globali e gli strumenti personali"
+    "programs|pc server|-|development, PostgreSQL, Azure and Kubernetes, office, Discord, API clients|sviluppo, PostgreSQL, Azure e Kubernetes, ufficio, Discord, client API"
+    "remote-desktop|server|-|light desktop over VNC, off until needed|desktop leggero via VNC, spento finche' non serve"
 )
 
 uso() {
@@ -53,6 +56,7 @@ Uso:  ./setup.sh                    tutte le sezioni del ruolo
       ./setup.sh --section NOME     solo quella sezione (si puo' ripetere; nomi: ./setup.sh --list)
       ./setup.sh --ask              richiede anche le scelte gia' salvate (lingua compresa)
       ./setup.sh --defaults         nessuna domanda: scelte salvate o, se mancano, le predefinite
+      ./setup.sh --profile P        profilo senza domanda: remoto, postazione, entrambi
       ./setup.sh --role pc|server   ruolo senza domanda
       ./setup.sh --no-sudo          solo la parte nella home, anche se sudo c'e'
       ./setup.sh --lang en|it       lingua senza domanda (resta salvata)
@@ -67,6 +71,7 @@ Usage: ./setup.sh                    all the sections of the role
        ./setup.sh --section NAME     only that section (can be repeated; names: ./setup.sh --list)
        ./setup.sh --ask              asks again also the saved choices (language included)
        ./setup.sh --defaults         no questions: saved choices or, when missing, the defaults
+       ./setup.sh --profile P        profile without asking: remoto, postazione, entrambi
        ./setup.sh --role pc|server   role without asking
        ./setup.sh --no-sudo          only the part in your home folder, even if sudo is there
        ./setup.sh --lang en|it       language without asking (it stays saved)
@@ -78,7 +83,13 @@ EOF
 campo() {  # $1 riga di SEZIONI, $2 numero del campo
     echo "$1" | cut -d'|' -f"$2"
 }
-descrizione_sezione() { t "$(campo "$1" 5)" "$(campo "$1" 6)"; }
+descrizione_sezione() { t "$(campo "$1" 4)" "$(campo "$1" 5)"; }
+# la sezione e' di base per il profilo di questo PC?
+di_base() {  # $1 riga di SEZIONI
+    local p
+    p="$(campo "$1" 3)"
+    { profilo_remoto && [[ "$p" == *R* ]]; } || { profilo_postazione && [[ "$p" == *P* ]]; }
+}
 
 riga_sezione() {
     local r
@@ -90,9 +101,9 @@ riga_sezione() {
 
 elenco() {
     local r
-    t "Sections (name — roles — what it does):" "Sezioni (nome — ruoli — cosa fa):"; echo
+    t "Sections (name — roles — base in the profile, or extra — what it does):" "Sezioni (nome — ruoli — di base nel profilo, o extra — cosa fa):"; echo
     for r in "${SEZIONI[@]}"; do
-        printf '  %-15s %-10s %s\n' "$(campo "$r" 1)" "$(campo "$r" 2)" "$(descrizione_sezione "$r")"
+        printf '  %-15s %-10s %-6s %s\n' "$(campo "$r" 1)" "$(campo "$r" 2)" "$(campo "$r" 3 | sed 's/R/remoto /; s/P/postazione/; s/^-$/extra/')" "$(descrizione_sezione "$r")"
     done
     echo
     if [ -s "$SCELTE" ]; then
@@ -118,8 +129,13 @@ esegui_sezione() {
                "La sezione $nome e' pensata per il ruolo $(campo "$r" 2), questo PC e' $RUOLO: la faccio lo stesso."
     fi
     if [ "$forzata" != 1 ]; then
-        if [ "$RUOLO" = pc ]; then def="$(campo "$r" 3)"; else def="$(campo "$r" 4)"; fi
-        if ! chiedi_sn "section.$nome" "Do the section $nome?" "Fare la sezione $nome?" "$def"; then
+        if di_base "$r"; then
+            def=S
+            if ! chiedi_sn "section.$nome" "Do the section $nome?" "Fare la sezione $nome?" "$def"; then
+                ESITI+=("⏭️  $nome: $(t skipped saltata)")
+                return 0
+            fi
+        elif ! chiedi_sn "section.$nome" "Extra: do the section $nome? ($descr)" "Extra: fare la sezione $nome? ($descr)" N; then
             ESITI+=("⏭️  $nome: $(t skipped saltata)")
             return 0
         fi
@@ -241,14 +257,14 @@ prima_di_iniziare() {
 
 # ---------- via ----------
 scegli_lingua
-echo "🚀 agents-linux-setup ($QUI)"
+echo "🚀 $NOME_PROGETTO ($QUI)"
 # all'inizio del giro completo, e alla prima volta anche con --section
 if [ ${#SOLO[@]} -eq 0 ] || ! grep -qs '^section\.' "$SCELTE"; then
     prima_di_iniziare
 fi
 prepara
 echo "   $(t System Sistema): $DISTRO_NOME — $(t "Ubuntu base" "base Ubuntu") $BASE_VERSIONE ($BASE_CODENAME), $ARCH"
-echo "   $(t Role Ruolo): $RUOLO — sudo: $(si_no "$SUDO_OK") — $(t "installed desktops" "desktop installati"): $(desktop_installati)"
+echo "   $(t Profile Profilo): $PROFILO — $(t Role Ruolo): $RUOLO — sudo: $(si_no "$SUDO_OK") — $(t "installed desktops" "desktop installati"): $(desktop_installati)"
 echo "   $(t "Choices saved in" "Scelte salvate in") $SCELTE ($(t language lingua): $LINGUA, --lang en|it $(t "to change it" "per cambiarla"))"
 
 if [ ${#SOLO[@]} -gt 0 ]; then

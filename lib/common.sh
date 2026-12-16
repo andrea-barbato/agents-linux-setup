@@ -1,5 +1,5 @@
 #!/bin/bash
-# lib/common.sh — funzioni comuni di agents-linux-setup: lingua e messaggi, domande con le scelte
+# lib/common.sh — funzioni comuni di agents-pc-setup: lingua e messaggi, domande con le scelte
 # salvate, sudo, pacchetti e repository apt, Flathub, Node (nvm), rilevamento di distribuzione, desktop
 # e ruolo. Si carica con "." da setup.sh, login.sh, verify.sh, update.sh e dalle sezioni; non fa niente
 # da solo.
@@ -7,12 +7,12 @@
 # Lingua: i messaggi esistono in inglese e in italiano. Ogni funzione dei messaggi e delle domande
 # prende prima il testo inglese e poi quello italiano (come il setup del bridge): ok "Done" "Fatto".
 # Un testo solo vale per tutte e due (comandi, nomi). La lingua la chiede setup.sh al primo giro e
-# resta in ~/.config/agents-linux-setup/scelte (lingua=en|it); --lang en|it la cambia. Gli strumenti
+# resta in ~/.config/agents-pc-setup/scelte (lingua=en|it); --lang en|it la cambia. Gli strumenti
 # installati in ~/.local/bin leggono la stessa scelta (o LINUX_SETUP_LANG dall'ambiente).
 #
 # Variabili che si possono cambiare dall'ambiente:
 #   GITHUB_OWNER           account GitHub degli strumenti personali (predefinito andrea-barbato)
-#   CODE_DIR               where to clone them (default: the folder that holds agents-linux-setup;
+#   CODE_DIR               where to clone them (default: the folder that holds agents-pc-setup;
 #                          ~/coding/<account> if it already exists)
 #   PERSONAL_TOOLS         un altro elenco di strumenti personali ("repo1 repo2")
 #   (i nomi di prima, GITHUB_PROPRIETARIO, CARTELLA_CODICE e STRUMENTI_PERSONALI_LISTA, valgono ancora)
@@ -26,11 +26,27 @@
 LINUX_SETUP_LIB=1
 
 LINUX_SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup"
+NOME_PROGETTO=agents-pc-setup
+# agents-linux-setup: the name until December 2026. A PC set up before has its config folder, its blocks
+# in ~/.bashrc and ~/.xsessionrc and some files with that name: they are moved or recognised and
+# replaced, never doubled.
+NOME_VECCHIO=agents-linux-setup
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$NOME_PROGETTO"
+CONFIG_VECCHIO="${XDG_CONFIG_HOME:-$HOME/.config}/$NOME_VECCHIO"
+# the old folder moves to the new name; a link stays in its place, so after.sh, the private layer and the
+# tools already copied in ~/.local/bin find it at either path
+# (verify.sh is read only: SOLA_LETTURA=1, it reads the old folder where it is)
+if [ -d "$CONFIG_VECCHIO" ] && [ ! -L "$CONFIG_VECCHIO" ] && [ ! -e "$CONFIG_DIR" ]; then
+    if [ "${SOLA_LETTURA:-0}" = 1 ]; then
+        CONFIG_DIR="$CONFIG_VECCHIO"
+    else
+        mv "$CONFIG_VECCHIO" "$CONFIG_DIR" && ln -s "$NOME_PROGETTO" "$CONFIG_VECCHIO"
+    fi
+fi
 SCELTE="$CONFIG_DIR/scelte"
 OS_RELEASE="${LINUX_SETUP_OS_RELEASE:-/etc/os-release}"
 GITHUB_PROPRIETARIO="${GITHUB_OWNER:-${GITHUB_PROPRIETARIO:-andrea-barbato}}"
-# Default: next to agents-linux-setup, wherever it was cloned. PCs set up before keep ~/coding/<account>
+# Default: next to agents-pc-setup, wherever it was cloned. PCs set up before keep ~/coding/<account>
 # if it is there.
 CARTELLA_CODICE_PREDEFINITA="$(dirname "$LINUX_SETUP_DIR")"
 [ -d "$HOME/coding/$GITHUB_PROPRIETARIO" ] && CARTELLA_CODICE_PREDEFINITA="$HOME/coding/$GITHUB_PROPRIETARIO"
@@ -46,6 +62,7 @@ CHIEDI_DI_NUOVO="${CHIEDI_DI_NUOVO:-0}"
 PREDEFINITE="${PREDEFINITE:-0}"
 SENZA_SUDO="${SENZA_SUDO:-0}"
 RUOLO="${RUOLO:-}"
+PROFILO="${PROFILO:-}"
 SUDO_OK=0
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -105,7 +122,7 @@ si_no()  { if [ "$1" = 1 ] || [ "$1" = si ] || [ "$1" = yes ]; then t yes si; el
 # comandi per l'admin.
 inizia_stato() {
     [ -n "${STATO_DIR:-}" ] && [ -d "$STATO_DIR" ] && return 0
-    STATO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agents-linux-setup.XXXXXX")"
+    STATO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/$NOME_PROGETTO.XXXXXX")"
     export STATO_DIR
     trap 'fine_corsa' EXIT
 }
@@ -155,6 +172,8 @@ leggi_opzioni_comuni() {
             --role) RUOLO="${2:-}"; shift
                     case "$RUOLO" in pc|server) ;; *) muori "--role: pc | server" ;; esac ;;
             --lang) imposta_lingua "${2:-}" 1; shift ;;
+            --profile) PROFILO="${2:-}"; shift
+                       case "$PROFILO" in remoto|postazione|entrambi) ;; *) muori "--profile: remoto | postazione | entrambi" ;; esac ;;
             *) ARGOMENTI_RESTANTI+=("$1") ;;
         esac
         shift
@@ -162,7 +181,7 @@ leggi_opzioni_comuni() {
 }
 
 # ---------- scelte salvate ----------
-# ~/.config/agents-linux-setup/scelte: una riga chiave=valore per ogni risposta data. Con --ask si
+# ~/.config/agents-pc-setup/scelte: una riga chiave=valore per ogni risposta data. Con --ask si
 # richiede tutto (la risposta salvata diventa la predefinita).
 scelta() {
     [ -f "$SCELTE" ] || return 0
@@ -330,7 +349,7 @@ chiedi_lista() {
         done
         # whiptail draws on stdout and answers on stderr: swapped, the answer is what we read.
         # Cancel or Esc = nothing ticked.
-        out="$(whiptail --title "agents-linux-setup" --separate-output --checklist \
+        out="$(whiptail --title "$NOME_PROGETTO" --separate-output --checklist \
             "$titolo"$'\n'"$(t "Space: tick/untick. Enter: confirm." "Spazio: spunta/togli. Invio: conferma.")" \
             $((${#voci[@]} + 9)) 76 "${#voci[@]}" "${args[@]}" 3>&1 1>&2 2>&3)" || out=""
         for r in "${!voci[@]}"; do
@@ -469,6 +488,29 @@ rileva_ruolo() {
         "Che ruolo ha questo PC? (avvio grafico: $(grafica_predefinita && echo si || echo no))" "$def" pc server
     RUOLO="$RISPOSTA"
 }
+
+# ---------- profilo ----------
+# remoto: the PC works and the other PCs reach it (tmux at boot, ssh, a way in, agents, memory protections).
+# postazione: from this PC you open the other PCs (network clients, ssh key, remote-pcs).
+# entrambi: both. What is outside the profile is an extra: asked with the answer "no" (saved answers win).
+rileva_profilo() {
+    local def=entrambi
+    if [ -n "$PROFILO" ]; then
+        salva_scelta profilo "$PROFILO"
+        return 0
+    fi
+    [ "$RUOLO" = server ] && def=remoto
+    if [ -z "$(scelta profilo)" ] || [ "$CHIEDI_DI_NUOVO" = 1 ]; then
+        info "Profile: remoto = this PC works and the other PCs reach it (agents, tmux, ssh, bridge);" \
+             "Profilo: remoto = questo PC lavora e lo raggiungi dagli altri (agent, tmux, ssh, bridge);"
+        info "postazione = from this PC you open the other PCs; entrambi = both. The rest is extra (default no)." \
+             "postazione = da questo PC apri gli altri; entrambi = tutte e due. Il resto e' extra (predefinito no)."
+    fi
+    chiedi_tra profilo "Profile of this PC?" "Profilo di questo PC?" "$def" remoto postazione entrambi
+    PROFILO="$RISPOSTA"
+}
+profilo_remoto()     { [ "$PROFILO" = remoto ] || [ "$PROFILO" = entrambi ]; }
+profilo_postazione() { [ "$PROFILO" = postazione ] || [ "$PROFILO" = entrambi ]; }
 
 # ---------- sudo ----------
 # SUDO_OK=1 se si puo' usare sudo. Senza sudo le sezioni fanno solo la parte nella home e scrivono i
@@ -685,16 +727,20 @@ blocco_file() {
     local file="$1" nome="$2" contenuto="$3"
     mkdir -p "$(dirname "$file")"
     touch "$file"
+    # a block written with the old name of the project is replaced by the new one, not doubled
     BLOCCO="# >>> $nome >>>
 $contenuto
-# <<< $nome <<<" python3 - "$file" "$nome" <<'PY'
+# <<< $nome <<<" python3 - "$file" "$nome" "${nome//$NOME_PROGETTO/$NOME_VECCHIO}" <<'PY'
 import os, re, sys
-path, nome = sys.argv[1], sys.argv[2]
+path, nome, vecchio = sys.argv[1], sys.argv[2], sys.argv[3]
 blocco = os.environ["BLOCCO"]
 s = open(path).read()
 pat = re.compile(r"# >>> " + re.escape(nome) + r" >>>\n.*?# <<< " + re.escape(nome) + r" <<<", re.S)
+pat_vecchio = re.compile(r"# >>> " + re.escape(vecchio) + r" >>>\n.*?# <<< " + re.escape(vecchio) + r" <<<", re.S)
 if pat.search(s):
     nuovo = pat.sub(lambda _: blocco, s, count=1)
+elif vecchio != nome and pat_vecchio.search(s):
+    nuovo = pat_vecchio.sub(lambda _: blocco, s, count=1)
 else:
     nuovo = (s.rstrip("\n") + "\n\n" if s.strip() else "") + blocco + "\n"
 if nuovo != s:
@@ -705,7 +751,7 @@ PY
 assicura_local_bin_nel_path() {
     mkdir -p "$HOME/.local/bin"
     # shellcheck disable=SC2016
-    blocco_file "$HOME/.bashrc" "agents-linux-setup path" 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+    blocco_file "$HOME/.bashrc" "$NOME_PROGETTO path" 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
 }
 
 # ---------- Node con nvm (nella home, senza sudo) ----------
@@ -769,8 +815,9 @@ prepara() {
     [ "$(id -u)" = 0 ] && muori "Do not run it as root: run it as your own user, it asks for sudo when needed." \
                                "Non lanciarlo come root: lancialo con il tuo utente, chiede lui sudo quando serve."
     rileva_ruolo
+    rileva_profilo
     prepara_sudo
-    export RUOLO
+    export RUOLO PROFILO
 }
 
 # per le sezioni lanciate da sole: ./sections/NN-nome.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]

@@ -17,7 +17,7 @@
 **Two layers.** This repository is the **public** layer: everything that applies to any PC (programs,
 safeguards, tmux, remote access, terminal agents). The **private** layer (a separate repository of
 yours) adds the rest: PC names, ssh and work database configurations, panel launchers that point to
-your own things. It hooks in through `~/.config/agents-linux-setup/after.sh`, which `setup.sh` runs at
+your own things. It hooks in through `~/.config/agents-pc-setup/after.sh`, which `setup.sh` runs at
 the end (see the [README](../README.en.md#private-layer)).
 
 **Two roles.**
@@ -27,7 +27,7 @@ the end (see the [README](../README.en.md#private-layer)).
   part in the home directory and prints the commands to send to whoever administers the PC.
 
 **Questions only once.** Each section asks first whether to do it, and every choice is kept in
-`~/.config/agents-linux-setup/scelte` (`chiave=valore`, i.e. key=value, lines). Running `./setup.sh`
+`~/.config/agents-pc-setup/scelte` (`chiave=valore`, i.e. key=value, lines). Running `./setup.sh`
 again asks nothing new and leaves alone whatever is already in place; `--ask` asks everything again.
 
 **Two languages.** At the start `setup.sh` asks for the language (English / Italiano) and remembers it:
@@ -275,10 +275,10 @@ remote-desktop status                    # remote desktop
 | `/etc/apt/keyrings/*.gpg`, `/etc/apt/sources.list.d/*.list` | added repositories (GitHub CLI, Chrome, Mozilla, Docker, Microsoft, Kubernetes, PostgreSQL, pgAdmin, Twingate, Tailscale) |
 | `/etc/apt/preferences.d/mozilla` | Firefox from Mozilla's repository |
 | `/etc/systemd/zram-generator.conf`, `/etc/default/earlyoom`, `/etc/sysctl.d/90-memory-pressure.conf`, `/usr/local/bin/earlyoom-notify` | running out of memory |
-| `/etc/ssh/sshd_config.d/05-agents-linux-setup.conf` | key-only ssh |
+| `/etc/ssh/sshd_config.d/05-agents-pc-setup.conf` | key-only ssh |
 | `/etc/systemd/system/*.service.d/90-remote-access-oom.conf`, `protect-twingate-oom.service` | remote access never killed for lack of memory |
 | `/etc/sysctl.d/90-panic-reboot.conf` | reboot after a kernel crash |
-| `/etc/systemd/logind.conf.d/90-lid-ac.conf`, `/etc/dconf/db/gdm.d/90-agents-linux-setup-power` | no suspend on AC power |
+| `/etc/systemd/logind.conf.d/90-lid-ac.conf`, `/etc/dconf/db/gdm.d/90-agents-pc-setup-power` | no suspend on AC power |
 | `/etc/docker/daemon.json` | Docker pinned to 172.17.0.1 (only if it wasn't there) |
 | `/etc/systemd/system/tmux-save-at-shutdown-<user>.service` | saving the tmux layout at shutdown |
 | `/etc/sysctl.d/60-agy-userns.conf` | agy sandbox (only if chosen) |

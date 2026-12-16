@@ -1,6 +1,6 @@
 #!/bin/bash
-# update.sh — aggiorna il PC e la configurazione di agents-linux-setup, senza domande:
-#   1. agents-linux-setup stesso (git pull, se non ci sono modifiche locali)
+# update.sh — aggiorna il PC e la configurazione di agents-pc-setup, senza domande:
+#   1. agents-pc-setup stesso (git pull, se non ci sono modifiche locali)
 #   2. sistema con apt (resta sulla stessa versione: mai do-release-upgrade), snap, Flathub
 #   3. pipx, Codex, Copilot CLI, Claude Code, agy, strumenti personali (git pull + install.sh)
 #   4. connector Twingate: scarica l'immagine nuova ma NON lo ricrea (l'accesso remoto cadrebbe):
@@ -24,26 +24,26 @@ QUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 leggi_opzioni_comuni "$@"
 if [ ${#ARGOMENTI_RESTANTI[@]} -gt 0 ]; then
     case "${ARGOMENTI_RESTANTI[0]}" in
-        -h|--help) t "Usage: ./update.sh [--lang en|it]   updates the PC and the agents-linux-setup configuration, with no questions" \
-                     "Uso: ./update.sh [--lang en|it]   aggiorna il PC e la configurazione di agents-linux-setup, senza domande"
+        -h|--help) t "Usage: ./update.sh [--lang en|it]   updates the PC and the agents-pc-setup configuration, with no questions" \
+                     "Uso: ./update.sh [--lang en|it]   aggiorna il PC e la configurazione di agents-pc-setup, senza domande"
                    echo; exit 0 ;;
         *) muori "Unknown options: ${ARGOMENTI_RESTANTI[*]}" "Opzioni sconosciute: ${ARGOMENTI_RESTANTI[*]}" ;;
     esac
 fi
 [ "$(id -u)" != 0 ] || muori "Do not run it as root." "Non lanciarlo come root."
 
-echo "📥 1. agents-linux-setup..."
+echo "📥 1. agents-pc-setup..."
 if [ -d "$QUI/.git" ] && git -C "$QUI" remote get-url origin >/dev/null 2>&1; then
     if [ -z "$(git -C "$QUI" status --porcelain)" ]; then
         prima="$(git -C "$QUI" rev-parse HEAD)"
-        git -C "$QUI" pull -q --ff-only || avviso "git pull of agents-linux-setup failed" "git pull di agents-linux-setup non riuscito"
+        git -C "$QUI" pull -q --ff-only || avviso "git pull of agents-pc-setup failed" "git pull di agents-pc-setup non riuscito"
         if [ "$prima" != "$(git -C "$QUI" rev-parse HEAD)" ]; then
-            ok "agents-linux-setup updated: running the new version" "agents-linux-setup aggiornato: rilancio la versione nuova"
+            ok "agents-pc-setup updated: running the new version" "agents-pc-setup aggiornato: rilancio la versione nuova"
             exec bash "$QUI/update.sh" "$@"
         fi
-        ok "agents-linux-setup already up to date" "agents-linux-setup gia' aggiornato"
+        ok "agents-pc-setup already up to date" "agents-pc-setup gia' aggiornato"
     else
-        info "agents-linux-setup has local changes: not updating it" "agents-linux-setup ha modifiche locali: non lo aggiorno"
+        info "agents-pc-setup has local changes: not updating it" "agents-pc-setup ha modifiche locali: non lo aggiorno"
     fi
 fi
 inizia_stato
@@ -129,7 +129,7 @@ fi
 if [ -f "$HOME/.claude/skills/remote-desktop/SKILL.md" ]; then
     copia_se_diverso "$QUI/skills/remote-desktop/SKILL.md" "$HOME/.claude/skills/remote-desktop/SKILL.md" >/dev/null
 fi
-if [ -f "$HOME/.claude/statusline-command.sh" ] && grep -qs 'agents-linux-setup' "$HOME/.claude/statusline-command.sh"; then
+if [ -f "$HOME/.claude/statusline-command.sh" ] && grep -qsE 'agents-(pc|linux)-setup' "$HOME/.claude/statusline-command.sh"; then
     copia_se_diverso "$QUI/tools/claude-statusline.sh" "$HOME/.claude/statusline-command.sh" 0755 >/dev/null
 fi
 

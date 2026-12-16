@@ -1,6 +1,6 @@
 #!/bin/bash
 # remote-pcs — icone per lavorare su un altro PC: un clic apre un terminale gia' collegato con ssh,
-# dentro il tmux di quel PC, con le porte inoltrate scelte da un menu. Lo installa agents-linux-setup
+# dentro il tmux di quel PC, con le porte inoltrate scelte da un menu. Lo installa agents-pc-setup
 # (sezione remote-access, ruolo pc) in ~/.local/bin; guida in docs/remote-pcs.md (docs/remote-pcs.en.md).
 #
 #   remote-pcs                     menu: aggiungi o togli un PC, porte, elenco (e' l'icona "PC remoti")
@@ -34,12 +34,12 @@
 # tmux del PC arriva negli appunti di qui (OSC 52) e Ctrl+V con un'immagine negli appunti la manda sul
 # PC e ne incolla il percorso (Claude Code la allega). Senza kitty si usa il terminale del desktop.
 #
-# Lingua dei messaggi: quella scelta nel setup (lingua= in ~/.config/agents-linux-setup/scelte), o
+# Lingua dei messaggi: quella scelta nel setup (lingua= in ~/.config/agents-pc-setup/scelte), o
 # LINUX_SETUP_LANG=en|it, se no quella del sistema.
 set -uo pipefail
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
@@ -56,7 +56,7 @@ KITTY_CONF="$KITTY_DIR/remote-pcs.conf"
 KITTEN="$KITTY_DIR/remote_pcs_paste.py"
 # nome fisso: kitty lo cerca nella sua cartella (paste_actions filter)
 PASTE_FILTER="$KITTY_DIR/paste-actions.py"
-SCRITTO="Scritto da remote-pcs (agents-linux-setup): \"remote-pcs refresh\" lo riscrive."
+SCRITTO="Scritto da remote-pcs (agents-pc-setup): \"remote-pcs refresh\" lo riscrive."
 VIE=(twingate tailscale wireguard vpn direct)
 TITOLO="$(t "Remote PCs" "PC remoti")"
 TASTO_PORTE="ctrl+alt+p"
@@ -342,7 +342,7 @@ scrivi_kitty() {
     [ -n "$(trova_kitty)" ] || return 0
     mkdir -p "$KITTY_DIR"
     cat > "$KITTY_CONF" <<'EOF'
-# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# Scritto da remote-pcs (agents-pc-setup): "remote-pcs refresh" lo riscrive.
 # kitty delle finestre dei PC remoti (solo loro: il kitty.conf normale, se c'e', resta com'e').
 # Quello che copi col mouse nel tmux del PC arriva negli appunti di questo computer (OSC 52).
 # no-append: senza, kitty (almeno la 0.21) attacca ogni copia in fondo a quella prima
@@ -383,7 +383,7 @@ color14 #33c7de
 color15 #ffffff
 EOF
     cat > "$KITTEN" <<'EOF'
-# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# Scritto da remote-pcs (agents-pc-setup): "remote-pcs refresh" lo riscrive.
 # Ctrl+V nelle finestre dei PC remoti (map in remote-pcs.conf). Se negli appunti di questo computer
 # c'e' un'immagine, "remote-pcs paste-image PC" la copia sul PC e qui se ne incolla il percorso:
 # Claude Code lo riconosce e allega l'immagine. Senza immagine il PC riceve il solito Ctrl+V.
@@ -450,7 +450,7 @@ EOF
     # paste-actions.py ha un nome fisso: se c'e' gia' ed e' di qualcun altro, resta il suo
     if [ ! -f "$PASTE_FILTER" ] || grep -q 'remote-pcs' "$PASTE_FILTER"; then
         cat > "$PASTE_FILTER" <<'EOF'
-# Scritto da remote-pcs (agents-linux-setup): "remote-pcs refresh" lo riscrive.
+# Scritto da remote-pcs (agents-pc-setup): "remote-pcs refresh" lo riscrive.
 # Testo incollato nelle finestre kitty con "paste_actions filter" (per esempio quelle dei PC remoti).
 # Un testo con i fine riga di Windows (\r\n, per esempio da un editor di Windows o da Teams) in bash
 # mostrava una riga vuota dopo ogni riga: qui diventano fine riga Linux. Via anche gli spazi in fondo

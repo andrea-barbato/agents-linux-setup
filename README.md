@@ -62,6 +62,20 @@ All'inizio `setup.sh` chiede la lingua (English / Italiano) e se la ricorda: `lo
 `update.sh` e gli strumenti installati usano la stessa. Per cambiarla: `--lang en` o `--lang it` (per
 esempio `./setup.sh --lang it`).
 
+## Profili
+
+Al primo giro (o con `--profile`) il setup chiede il **profilo** del PC; le sezioni del profilo partono
+con la risposta sì, le altre sono **extra** e partono con il no (una risposta già salvata vince).
+
+| Profilo | Il PC… | Sezioni di base |
+|---|---|---|
+| `remoto` | lavora e lo raggiungi dagli altri PC | base, terminal (sessione all'avvio), protections, remote-access (ssh solo a chiave, una strada per entrare: VPN del router come WireGuard sul FRITZ!Box, connector Twingate o Tailscale; niente sospensione), agents (Claude Code, Codex, agy, regole globali, strumenti personali) |
+| `postazione` | apre gli altri PC | base, terminal (solo la configurazione), remote-access (client Twingate/Tailscale, WireGuard di NetworkManager, chiave ssh, icone dei PC remoti) |
+| `entrambi` | tutte e due le cose | le due liste insieme |
+
+Extra per tutti: desktop (XFCE, utile con poca RAM o se ti piace), browser, programs, remote-desktop.
+Cosa conviene aggiungere e quando: **[cosa installare](docs/STRUMENTI.md)**.
+
 ## Ruoli
 
 | Ruolo | PC | Cosa cambia |
@@ -114,13 +128,14 @@ con Node di nvm (Codex, Copilot CLI, Azure Functions Core Tools).
 ./setup.sh --section NOME       # solo quella sezione (si può ripetere)
 ./setup.sh --ask                # richiede anche le scelte già salvate (e la lingua)
 ./setup.sh --defaults           # nessuna domanda: scelte salvate o le predefinite
+./setup.sh --profile remoto     # profilo senza domanda: remoto, postazione o entrambi
 ./setup.sh --role server        # ruolo senza domanda
 ./setup.sh --no-sudo            # solo la parte nella home
 ./setup.sh --lang en            # lingua dei messaggi, en o it (resta salvata)
 ./setup.sh --list               # sezioni e scelte salvate
 ```
 
-Le scelte sono in `~/.config/agents-linux-setup/scelte` (una riga `chiave=valore`): si possono anche cancellare
+Le scelte sono in `~/.config/agents-pc-setup/scelte` (una riga `chiave=valore`): si possono anche cancellare
 a mano. Ogni sezione si lancia anche da sola: `./sections/04-terminal.sh`.
 
 ## Livello privato
@@ -128,11 +143,11 @@ a mano. Ogni sezione si lancia anche da sola: `./sections/04-terminal.sh`.
 Quello che è solo tuo (nomi dei PC, `~/.ssh/config`, server di pgAdmin, lanciatori di PWA, progetti di
 lavoro) va in un repository privato a parte. Due agganci:
 
-- **`~/.config/agents-linux-setup/after.sh`**: se c'è, `setup.sh` lo lancia alla fine del giro completo, solo se
+- **`~/.config/agents-pc-setup/after.sh`**: se c'è, `setup.sh` lo lancia alla fine del giro completo, solo se
   è tuo e nessun altro può modificarlo. Riceve `LINUX_SETUP_DIR`, `LINUX_SETUP_ROLE` (`pc`/`server`),
   `LINUX_SETUP_SUDO` (`1`/`0`) e `LINUX_SETUP_BASE` (per esempio `noble`). Di solito è una riga che
   lancia lo script del repository privato.
-- **`~/.config/agents-linux-setup/launchers.txt`**: icone in più nel pannello XFCE, stesso formato di
+- **`~/.config/agents-pc-setup/launchers.txt`**: icone in più nel pannello XFCE, stesso formato di
   `desktop/xfce/launchers.txt` (nomi di file `.desktop` o percorsi completi).
 
 Gli strumenti per agenti della sezione `agents` (bridge Telegram/Discord, cambio account di Claude, ripresa

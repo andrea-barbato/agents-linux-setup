@@ -1,6 +1,6 @@
 #!/bin/bash
 # remote-desktop — desktop leggero (XFCE) su VNC per un PC senza schermo, SPENTO finche' non serve.
-# Installato in ~/.local/bin da agents-linux-setup (sezione remote-desktop). Niente sudo.
+# Installato in ~/.local/bin da agents-pc-setup (sezione remote-desktop). Niente sudo.
 #
 # Xvnc ascolta solo su 127.0.0.1 (nessuna porta aperta sulla rete): ci si arriva con un tunnel ssh,
 # attraverso Twingate. Gira come servizio utente systemd, mai all'avvio: lo accendi tu e si spegne da
@@ -22,7 +22,7 @@
 set -euo pipefail
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema ("|| true": senza il
 # file delle scelte sed fallisce, e con pipefail e set -e lo script uscirebbe qui)
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 USER="${USER:-$(id -un)}"
@@ -140,7 +140,7 @@ scrivi_unita() {  # $1 ore
     mkdir -p "$(dirname "$UNIT_FILE")"
     tmp="$(mktemp)"
     cat > "$tmp" <<EOF
-# Scritto da remote-desktop (agents-linux-setup). Non va abilitato all'avvio: lo accende "remote-desktop on".
+# Scritto da remote-desktop (agents-pc-setup). Non va abilitato all'avvio: lo accende "remote-desktop on".
 [Unit]
 Description=$(t "XFCE remote desktop over VNC (127.0.0.1:$PORTA only)" "Desktop remoto XFCE su VNC (solo 127.0.0.1:$PORTA)")
 

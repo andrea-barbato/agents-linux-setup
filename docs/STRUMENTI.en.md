@@ -14,8 +14,8 @@ A guide to choose. The easiest way is to have an agent read it: open Claude Code
 | **postazione** | opens the other PCs | ssh key, network client (WireGuard, Tailscale, Twingate), the remote PC icons, a comfortable terminal |
 | **entrambi** | both | the two lists together |
 
-On the Mac the profiles are there already (`./mac/setup.sh --profile …`). On Ubuntu `./setup.sh` still goes
-through all the sections of the `pc` or `server` role, each with its question: the profiles are coming.
+It is chosen on the first run: `./setup.sh --profile …` on Ubuntu, `./mac/setup.sh --profile …` on the Mac.
+On Ubuntu the sections outside the profile are extras: asked with the answer no.
 
 ## Already in the installation
 

@@ -63,6 +63,21 @@ At the start `setup.sh` asks for the language (English / Italiano) and remembers
 `verify.sh`, `update.sh` and the installed tools use the same one. To change it: `--lang en` or
 `--lang it` (for example `./setup.sh --lang en`).
 
+## Profiles
+
+On the first run (or with `--profile`) the setup asks the **profile** of the PC; the sections of the
+profile start with the answer yes, the others are **extras** and start with no (an answer already saved
+wins).
+
+| Profile | The PC… | Base sections |
+|---|---|---|
+| `remoto` | works and is reached from the other PCs | base, terminal (session at boot), protections, remote-access (key-only ssh, a way in: the router's VPN such as WireGuard on a FRITZ!Box, Twingate connector or Tailscale; no sleep), agents (Claude Code, Codex, agy, global rules, personal tools) |
+| `postazione` | opens the other PCs | base, terminal (configuration only), remote-access (Twingate/Tailscale clients, NetworkManager's WireGuard, ssh key, remote PC icons) |
+| `entrambi` | both | the two lists together |
+
+Extras for everybody: desktop (XFCE, useful with little RAM or if you like it), browser, programs,
+remote-desktop. What to add and when: **[what to install](docs/STRUMENTI.en.md)**.
+
 ## Roles
 
 | Role | PC | What changes |
@@ -115,13 +130,14 @@ directory (Claude Code, agy); the official kitty, a pinned version checked with 
 ./setup.sh --section NAME       # only that section (can be repeated)
 ./setup.sh --ask                # asks again even for the choices already saved (and the language)
 ./setup.sh --defaults           # no questions: saved choices or the defaults
+./setup.sh --profile remoto     # profile without the question: remoto, postazione or entrambi
 ./setup.sh --role server        # role without the question
 ./setup.sh --no-sudo            # only the part in the home directory
 ./setup.sh --lang it            # language of the messages, en or it (it is saved)
 ./setup.sh --list               # sections and saved choices
 ```
 
-The choices are in `~/.config/agents-linux-setup/scelte` (one `chiave=valore`, i.e. key=value, line
+The choices are in `~/.config/agents-pc-setup/scelte` (one `chiave=valore`, i.e. key=value, line
 each): you can also delete them by hand. Each section can also be run on its own:
 `./sections/04-terminal.sh`.
 
@@ -130,11 +146,11 @@ each): you can also delete them by hand. Each section can also be run on its own
 Whatever is yours alone (PC names, `~/.ssh/config`, pgAdmin servers, PWA launchers, work projects) goes
 in a separate private repository. Two hooks:
 
-- **`~/.config/agents-linux-setup/after.sh`**: if it exists, `setup.sh` runs it at the end of a full
+- **`~/.config/agents-pc-setup/after.sh`**: if it exists, `setup.sh` runs it at the end of a full
   run, only if it's yours and nobody else can modify it. It receives `LINUX_SETUP_DIR`,
   `LINUX_SETUP_ROLE` (`pc`/`server`), `LINUX_SETUP_SUDO` (`1`/`0`) and `LINUX_SETUP_BASE` (for
   example `noble`). It's usually one line that runs the private repository's script.
-- **`~/.config/agents-linux-setup/launchers.txt`**: extra icons in the XFCE panel, same format as
+- **`~/.config/agents-pc-setup/launchers.txt`**: extra icons in the XFCE panel, same format as
   `desktop/xfce/launchers.txt` (`.desktop` file names or full paths).
 
 The agent tools of the `agents` section (Telegram/Discord bridge, Claude account switching, automatic

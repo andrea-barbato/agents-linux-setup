@@ -8,7 +8,7 @@
 # e limiti. agy: a richiesta la sandbox della modalita' auto (tools/agy-sandbox.sh, sudo).
 # Poi, solo se si risponde di si', gli strumenti per agenti dai repository GitHub dell'account GITHUB_OWNER
 # (elenco in lib/common.sh, PERSONAL_TOOLS per cambiarlo),
-# clonati con gh accanto ad agents-linux-setup (CODE_DIR): servono gli accessi a GitHub (login.sh); se mancano, si rimandano.
+# clonati con gh accanto ad agents-pc-setup (CODE_DIR): servono gli accessi a GitHub (login.sh); se mancano, si rimandano.
 # Gli accessi agli agent si fanno con login.sh.
 # Da sola: ./sections/07-agents.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
 
@@ -93,7 +93,8 @@ copilot_cli() {
         ok "GitHub Copilot CLI already installed: $v" "GitHub Copilot CLI gia' installato: $v"
         return 0
     fi
-    chiedi_sn agenti.copilot "Install GitHub Copilot CLI?" "Installare GitHub Copilot CLI?" S || return 0
+    # an extra: asked with "no"
+    chiedi_sn agenti.copilot "Install GitHub Copilot CLI?" "Installare GitHub Copilot CLI?" N || return 0
     assicura_node
     passo "npm install -g @github/copilot"
     npm install -g --silent @github/copilot >/dev/null || { avviso "Copilot CLI not installed: try again with npm install -g @github/copilot" "Copilot CLI non installato: riprova con npm install -g @github/copilot"; return 0; }
@@ -205,6 +206,28 @@ strumenti_personali() {
            "✅ agenti: strumenti personali di $GITHUB_PROPRIETARIO in $CARTELLA_CODICE"
 }
 
+# Which personal tools: a list to tick (agenti.personali.<item>). claude-account ticked only with Claude,
+# codex-autoresume only with Codex, chatport unticked (an extra). A list given with PERSONAL_TOOLS wins.
+scegli_strumenti_personali() {
+    local voci=() scelti=() v r
+    [ -z "${PERSONAL_TOOLS:-}" ] || return 0
+    voci+=("bridge|Telegram/Discord bridge (talk to the agents from the phone)|bridge Telegram/Discord (parlare con gli agent dal telefono)|$(predef_voce agenti.personali "$([ -d "$CARTELLA_CODICE/agents-telegram-discord-bridge" ] && echo 1 || echo 0)" 0 S)")
+    voci+=("claude-account|claude-account (several Claude subscriptions)|claude-account (piu' abbonamenti Claude)|$(predef_voce agenti.personali "$([ -d "$CARTELLA_CODICE/agents-account-switcher" ] && echo 1 || echo 0)" 0 "$(ha claude && echo S || echo N)")")
+    voci+=("chat-search|chat search (the PR provenance rule uses it)|ricerca nelle chat (la usa la regola della provenienza nelle PR)|$(predef_voce agenti.personali "$([ -d "$CARTELLA_CODICE/agents-chat-search" ] && echo 1 || echo 0)" 0 S)")
+    voci+=("codex-autoresume|codex-autoresume (Codex resumes by itself after the limit)|codex-autoresume (Codex riparte da solo dopo il limite)|$(predef_voce agenti.personali "$([ -d "$CARTELLA_CODICE/agents-codex-autoresume" ] && echo 1 || echo 0)" 0 "$(ha codex && echo S || echo N)")")
+    voci+=("chat-port|chatport (move, cut, convert chats between PCs and agents)|chatport (sposta, taglia, converte le chat tra PC e agent)|$(predef_voce - "$([ -d "$CARTELLA_CODICE/agents-chat-port" ] && echo 1 || echo 0)" 0 N)")
+    chiedi_lista agenti.personali "Personal tools: which ones?" "Strumenti personali: quali?" "${voci[@]}"
+    for v in "${LISTA_SI[@]}"; do
+        case "$v" in
+            bridge) r=agents-telegram-discord-bridge ;; claude-account) r=agents-account-switcher ;;
+            chat-search) r=agents-chat-search ;; codex-autoresume) r=agents-codex-autoresume ;;
+            chat-port) r=agents-chat-port ;; *) continue ;;
+        esac
+        scelti+=("$r")
+    done
+    STRUMENTI_PERSONALI=(${scelti[@]+"${scelti[@]}"})
+}
+
 sezione_agents() {
     assicura_local_bin_nel_path
     claude_code
@@ -217,8 +240,9 @@ sezione_agents() {
     info "switch, automatic Codex resume, chatport, chat search), in $CARTELLA_CODICE." \
          "di Claude, ripresa automatica di Codex, chatport, ricerca nelle chat), in $CARTELLA_CODICE."
     if chiedi_sn agenti.personali "Install the personal tools of $GITHUB_PROPRIETARIO?" \
-            "Installare gli strumenti personali di $GITHUB_PROPRIETARIO?" N; then
-        strumenti_personali
+            "Installare gli strumenti personali di $GITHUB_PROPRIETARIO?" S; then
+        scegli_strumenti_personali
+        [ "${#STRUMENTI_PERSONALI[@]}" -eq 0 ] || strumenti_personali
     fi
     annota "✅ $(t agents agenti): claude $(si_no "$(ha claude && echo si)"), codex $(si_no "$(ha codex && echo si)"), agy $(si_no "$(ha agy && echo si)"), copilot $(si_no "$(copilot_vero && echo si)")"
 }

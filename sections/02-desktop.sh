@@ -64,9 +64,9 @@ sessione_predefinita() {
 }
 
 xsessionrc() {
-    blocco_file "$HOME/.xsessionrc" "agents-linux-setup xsessionrc" "$(cat "$LINUX_SETUP_DIR/desktop/xfce/xsessionrc")"
-    ok "~/.xsessionrc: X11 sessions other than GNOME start even after GNOME (agents-linux-setup block)" \
-       "~/.xsessionrc: le sessioni X11 diverse da GNOME partono anche dopo GNOME (blocco agents-linux-setup)"
+    blocco_file "$HOME/.xsessionrc" "agents-pc-setup xsessionrc" "$(cat "$LINUX_SETUP_DIR/desktop/xfce/xsessionrc")"
+    ok "~/.xsessionrc: X11 sessions other than GNOME start even after GNOME (agents-pc-setup block)" \
+       "~/.xsessionrc: le sessioni X11 diverse da GNOME partono anche dopo GNOME (blocco agents-pc-setup)"
 }
 
 pannello() {

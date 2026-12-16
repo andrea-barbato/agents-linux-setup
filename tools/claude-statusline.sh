@@ -1,6 +1,6 @@
 #!/bin/bash
 # Status line di Claude Code: utente@host:cartella [modello] ctx %/grandezza 5h % 7d % effort nome-sessione.
-# Copiata in ~/.claude/statusline-command.sh dalla sezione agents di agents-linux-setup; Claude Code le passa
+# Copiata in ~/.claude/statusline-command.sh dalla sezione agents di agents-pc-setup; Claude Code le passa
 # lo stato della sessione in JSON su stdin.
 # punto decimale anche con la lingua italiana (printf %.0f di 12.3)
 export LC_NUMERIC=C

@@ -36,12 +36,12 @@
 #   sudo apt purge earlyoom systemd-zram-generator
 #   sudo rm /etc/systemd/zram-generator.conf /etc/sysctl.d/90-memory-pressure.conf /usr/local/bin/earlyoom-notify
 #   sudo sysctl --system && reboot
-#   swap on HDD: put back the swap line of /etc/fstab (copy in /etc/fstab.before-agents-linux-setup);
+#   swap on HDD: put back the swap line of /etc/fstab (copy in /etc/fstab.before-agents-pc-setup, or .before-agents-linux-setup on PCs set up before);
 #   for Ubuntu's swap file: sudo fallocate -l 4G /swap.img && sudo chmod 600 /swap.img
 #   && sudo mkswap /swap.img && sudo swapon -a
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
-LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
+LINGUA="${LINUX_SETUP_LANG:-$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/agents-pc-setup/scelte" "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | sed -n 's/^lingua=//p' | head -n 1 || true)}"
 case "$LINGUA" in en|it) ;; *) case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in it*) LINGUA=it ;; *) LINGUA=en ;; esac ;; esac
 t() { if [ "$LINGUA" = it ] && [ $# -ge 2 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 # (prima di set -o pipefail: senza il file delle scelte sed fallisce e lo script si fermerebbe)
@@ -77,7 +77,7 @@ NOTIFY_BODY="$(t 'Closed ${EARLYOOM_NAME:-?} (pid ${EARLYOOM_PID:-?}) to keep th
                  'Chiuso ${EARLYOOM_NAME:-?} (pid ${EARLYOOM_PID:-?}) per evitare il blocco del sistema.')"
 # shellcheck disable=SC2016
 NOTIFY_SCRIPT_WANTED='#!/bin/bash
-# Scritto da agents-linux-setup/tools/system-memory.sh — chiamato da earlyoom (-N) dopo ogni kill.
+# Scritto da agents-pc-setup/tools/system-memory.sh — chiamato da earlyoom (-N) dopo ogni kill.
 # Variabili date da earlyoom: EARLYOOM_PID EARLYOOM_NAME EARLYOOM_UID EARLYOOM_CMDLINE
 for bus in /run/user/*/bus; do
     uid=$(basename "$(dirname "$bus")")
@@ -91,7 +91,7 @@ done
 
 # zram as big as the RAM, at most 8 GB: on 16 GB and more it is the same 8 GB as before (ram / 2), on a
 # small PC (4-8 GB) it is what keeps it usable; zstd compresses ~3:1, so it costs about a third of that.
-ZRAM_CONF_WANTED="# Scritto da agents-linux-setup/tools/system-memory.sh
+ZRAM_CONF_WANTED="# Scritto da agents-pc-setup/tools/system-memory.sh
 [zram0]
 zram-size = min(ram, 8192)
 compression-algorithm = zstd
@@ -106,7 +106,7 @@ zram_active() {
 
 sysctl_wanted() {
     if zram_active; then
-        printf '%s' "# Scritto da agents-linux-setup/tools/system-memory.sh — zram ATTIVA
+        printf '%s' "# Scritto da agents-pc-setup/tools/system-memory.sh — zram ATTIVA
 # La swap compressa in RAM costa poco: si puo' scambiare piu' volentieri.
 vm.swappiness = 100
 # zram non beneficia del readahead della swap su disco.
@@ -117,7 +117,7 @@ vm.watermark_boost_factor = 0
 vm.watermark_scale_factor = 125
 "
     else
-        printf '%s' "# Scritto da agents-linux-setup/tools/system-memory.sh — zram NON attiva: swappiness prudente
+        printf '%s' "# Scritto da agents-pc-setup/tools/system-memory.sh — zram NON attiva: swappiness prudente
 # Con la sola swap su disco alzare la swappiness peggiora i blocchi: si resta al predefinito.
 vm.swappiness = 60
 vm.page-cluster = 3
@@ -192,10 +192,13 @@ ensure_zram() {
     if file_matches "$ZRAM_CONF" "$ZRAM_CONF_WANTED"; then
         echo "✅ zram $(t "already configured" "gia' configurata") ($ZRAM_CONF)"
     else
+        # only the comment changed (e.g. the name of the project): no new size, no reboot to announce
+        if [ "$(grep -v '^#' "$ZRAM_CONF" 2>/dev/null)" != "$(printf '%s' "$ZRAM_CONF_WANTED" | grep -v '^#')" ]; then
+            resized=1
+        fi
         echo "⚙️  $(t Writing Scrivo) $ZRAM_CONF..."
         printf '%s' "$ZRAM_CONF_WANTED" | sudo tee "$ZRAM_CONF" >/dev/null
         sudo systemctl daemon-reload
-        resized=1
     fi
     if zram_active; then
         echo "✅ zram0 $(t active attiva)"
@@ -243,7 +246,7 @@ ensure_sysctl() {
 
 # --- swap on a spinning disk (HDD) ------------------------------------------------------------------
 FSTAB=/etc/fstab
-FSTAB_BACKUP=/etc/fstab.before-agents-linux-setup
+FSTAB_BACKUP=/etc/fstab.before-agents-pc-setup
 
 resolve_dev() {  # first field of fstab, or a name from swapon -> real path (prints nothing if unknown)
     case "$1" in
@@ -304,14 +307,15 @@ fstab_comment_out() {  # $1 = real path: comment out the swap lines of fstab tha
         f1="" f3=""
         read -r f1 _ f3 _ <<< "$line" || true
         if [ "$f3" = swap ] && [[ "$f1" != \#* ]] && [ "$(resolve_dev "$f1")" = "$1" ]; then
-            printf '# agents-linux-setup %s: swap on HDD turned off (zram instead)\n# %s\n' "$(date +%F)" "$line"
+            printf '# agents-pc-setup %s: swap on HDD turned off (zram instead)\n# %s\n' "$(date +%F)" "$line"
             changed=1
         else
             printf '%s\n' "$line"
         fi
     done < "$FSTAB" > "$tmp"
     if [ "$changed" -eq 1 ]; then
-        [ -e "$FSTAB_BACKUP" ] || sudo cp -p "$FSTAB" "$FSTAB_BACKUP"
+        # one copy of the original only (also the one made under the old name, agents-linux-setup)
+        [ -e "$FSTAB_BACKUP" ] || [ -e /etc/fstab.before-agents-linux-setup ] || sudo cp -p "$FSTAB" "$FSTAB_BACKUP"
         sudo cp "$tmp" "$FSTAB"
         echo "   $(t "commented out in" "commentata in") $FSTAB ($(t copy copia): $FSTAB_BACKUP)"
     fi
