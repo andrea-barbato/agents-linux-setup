@@ -12,8 +12,8 @@
 #   3. QUESTO SCRIPT: zram + earlyoom + sysctl
 #
 # COSA FA (tutto reversibile):
-#   1. zram      — swap compressa in RAM (zstd, meta' RAM fino a 8 GB) con priorita' piu' alta della
-#                  swap su disco: 10-50 volte piu' veloce, la pressione di memoria non blocca il desktop.
+#   1. zram      — compressed swap in RAM (zstd, as big as the RAM, at most 8 GB) with a higher priority
+#                  than the swap on disk: 10-50 times faster, memory pressure does not freeze the desktop.
 #   2. earlyoom  — quando RAM disponibile <= 8% E swap libera <= 50% uccide UN processo (SIGTERM; a
 #                  4%/25% SIGKILL). Politica EARLYOOM_POLICY:
 #                    desktop-first (pc):     prima browser, pgAdmin, VS Code; node neutro
@@ -21,16 +21,24 @@
 #                  Non tocca mai: claude, codex, editor, shell del desktop, terminale, systemd/dbus/
 #                  pipewire, docker, postgres, sshd. Notifica sul desktop a ogni processo ucciso.
 #   3. sysctl    — parametri della memoria virtuale adatti alla zram (swappiness, page-cluster, ...).
+#   4. swap on HDD — a swap file or partition on a spinning disk is turned off and taken out of
+#                  /etc/fstab (a swap file is deleted). With zram it only adds minutes of freezing, and it
+#                  inflates the total swap, so earlyoom ("swap free <= 50%") acts too late. Kept on
+#                  SSD/NVMe, when hibernation is configured (resume=), and with KEEP_DISK_SWAP=1.
 #
 # USO:  ./system-memory.sh          applica (idempotente; chiede la password di sudo)
 #       ./system-memory.sh --check  solo diagnosi, non modifica niente
 #       EARLYOOM_POLICY=agents-first ./system-memory.sh
+#       KEEP_DISK_SWAP=1 ./system-memory.sh   keep the swap on an HDD
 # Va lanciato in un terminale vero (sudo deve poter chiedere la password).
 #
 # ROLLBACK:
 #   sudo apt purge earlyoom systemd-zram-generator
 #   sudo rm /etc/systemd/zram-generator.conf /etc/sysctl.d/90-memory-pressure.conf /usr/local/bin/earlyoom-notify
 #   sudo sysctl --system && reboot
+#   swap on HDD: put back the swap line of /etc/fstab (copy in /etc/fstab.before-agents-linux-setup);
+#   for Ubuntu's swap file: sudo fallocate -l 4G /swap.img && sudo chmod 600 /swap.img
+#   && sudo mkswap /swap.img && sudo swapon -a
 
 # lingua dei messaggi: quella scelta nel setup (en|it), se no quella del sistema
 LINGUA="${LINUX_SETUP_LANG:-$(sed -n 's/^lingua=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/agents-linux-setup/scelte" 2>/dev/null | head -n 1 || true)}"
@@ -81,9 +89,11 @@ for bus in /run/user/*/bus; do
 done
 '
 
+# zram as big as the RAM, at most 8 GB: on 16 GB and more it is the same 8 GB as before (ram / 2), on a
+# small PC (4-8 GB) it is what keeps it usable; zstd compresses ~3:1, so it costs about a third of that.
 ZRAM_CONF_WANTED="# Scritto da agents-linux-setup/tools/system-memory.sh
 [zram0]
-zram-size = min(ram / 2, 8192)
+zram-size = min(ram, 8192)
 compression-algorithm = zstd
 swap-priority = 100
 "
@@ -178,15 +188,22 @@ ensure_zram() {
     else
         echo "✅ systemd-zram-generator $(t "already installed" "gia' installato")"
     fi
+    local resized=0
     if file_matches "$ZRAM_CONF" "$ZRAM_CONF_WANTED"; then
         echo "✅ zram $(t "already configured" "gia' configurata") ($ZRAM_CONF)"
     else
         echo "⚙️  $(t Writing Scrivo) $ZRAM_CONF..."
         printf '%s' "$ZRAM_CONF_WANTED" | sudo tee "$ZRAM_CONF" >/dev/null
         sudo systemctl daemon-reload
+        resized=1
     fi
     if zram_active; then
         echo "✅ zram0 $(t active attiva)"
+        # resizing a zram in use means swapping it off first: the new size waits for the reboot
+        if [ "$resized" -eq 1 ]; then
+            echo "   ℹ️ $(t "new zram size from the next reboot" "nuova dimensione della zram dal prossimo riavvio")"
+            NEEDS_REBOOT=1
+        fi
         return
     fi
     echo "🚀 $(t "Turning on zram0..." "Attivo zram0...")"
@@ -224,8 +241,131 @@ ensure_sysctl() {
     sudo sysctl -q -p "$SYSCTL_CONF"
 }
 
+# --- swap on a spinning disk (HDD) ------------------------------------------------------------------
+FSTAB=/etc/fstab
+FSTAB_BACKUP=/etc/fstab.before-agents-linux-setup
+
+resolve_dev() {  # first field of fstab, or a name from swapon -> real path (prints nothing if unknown)
+    case "$1" in
+        UUID=*)      readlink -f "/dev/disk/by-uuid/${1#UUID=}" 2>/dev/null || true ;;
+        LABEL=*)     readlink -f "/dev/disk/by-label/${1#LABEL=}" 2>/dev/null || true ;;
+        PARTUUID=*)  readlink -f "/dev/disk/by-partuuid/${1#PARTUUID=}" 2>/dev/null || true ;;
+        PARTLABEL=*) readlink -f "/dev/disk/by-partlabel/${1#PARTLABEL=}" 2>/dev/null || true ;;
+        /*)          readlink -f "$1" 2>/dev/null || true ;;
+    esac
+}
+
+disk_swaps() {  # every swap that is not zram, active or in fstab: one real path per line
+    local s
+    {
+        swapon --show=NAME --noheadings 2>/dev/null || true
+        awk '$1 !~ /^#/ && $3 == "swap" {print $1}' "$FSTAB" 2>/dev/null || true
+    } | while IFS= read -r s; do
+        if [ -n "$s" ]; then resolve_dev "$s"; fi
+    done | grep -v '^/dev/zram' | sort -u || true
+}
+
+swap_active() {  # $1 = real path
+    local n list=""
+    while IFS= read -r n; do
+        list+="$(resolve_dev "$n")"$'\n'
+    done < <(swapon --show=NAME --noheadings 2>/dev/null || true)
+    grep -qxF "$1" <<< "$list"
+}
+
+on_hdd() {  # $1 = swap file or block device: true if it sits on a spinning disk
+    local src="$1"
+    if [ -f "$1" ]; then
+        src=$(findmnt -no SOURCE -T "$1" 2>/dev/null | sed 's/\[.*//')   # btrfs: /dev/sda2[/@swap]
+    fi
+    [ -b "$src" ] || return 1
+    # -s walks from the device to its disks (through LVM, LUKS, RAID): HDD if one of them rotates
+    lsblk -nso TYPE,ROTA "$src" 2>/dev/null | awk '$1 == "disk" && $2 == 1 {f = 1} END {exit !f}'
+}
+
+hibernation_configured() {  # a resume device means the swap on disk is needed for hibernation
+    grep -qE '(^| )resume=' /proc/cmdline 2>/dev/null && return 0
+    [ -r /sys/power/resume ] && [ "$(cat /sys/power/resume)" != "0:0" ]
+}
+
+swap_fits_in_ram() {  # $1 = real path of an active swap: can swapoff bring its pages back to RAM?
+    local n u used_kb=0 avail_kb
+    while read -r n u; do
+        if [ "$(resolve_dev "$n")" = "$1" ]; then used_kb=$((u / 1024)); fi
+    done < <(swapon --show=NAME,USED --bytes --noheadings 2>/dev/null || true)
+    avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+    [ $(( used_kb + 262144 )) -le "${avail_kb:-0}" ]   # 256 MB to spare
+}
+
+fstab_comment_out() {  # $1 = real path: comment out the swap lines of fstab that point to it
+    local line f1 f3 tmp changed=0
+    tmp=$(mktemp)
+    while IFS= read -r line || [ -n "$line" ]; do
+        f1="" f3=""
+        read -r f1 _ f3 _ <<< "$line" || true
+        if [ "$f3" = swap ] && [[ "$f1" != \#* ]] && [ "$(resolve_dev "$f1")" = "$1" ]; then
+            printf '# agents-linux-setup %s: swap on HDD turned off (zram instead)\n# %s\n' "$(date +%F)" "$line"
+            changed=1
+        else
+            printf '%s\n' "$line"
+        fi
+    done < "$FSTAB" > "$tmp"
+    if [ "$changed" -eq 1 ]; then
+        [ -e "$FSTAB_BACKUP" ] || sudo cp -p "$FSTAB" "$FSTAB_BACKUP"
+        sudo cp "$tmp" "$FSTAB"
+        echo "   $(t "commented out in" "commentata in") $FSTAB ($(t copy copia): $FSTAB_BACKUP)"
+    fi
+    rm -f "$tmp"
+}
+
+ensure_no_hdd_swap() {
+    local s removed=0
+    if [ "${KEEP_DISK_SWAP:-0}" = 1 ]; then
+        echo "ℹ️  $(t "KEEP_DISK_SWAP=1: swap on disk left as it is" "KEEP_DISK_SWAP=1: swap su disco lasciata com'e'")"
+        return
+    fi
+    if ! zram_active; then
+        echo "ℹ️  $(t "zram not active yet: swap on disk kept (run the script again after the reboot)" \
+                     "zram non ancora attiva: swap su disco tenuta (rilancia lo script dopo il riavvio)")"
+        return
+    fi
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        if [ ! -e "$s" ]; then
+            continue
+        elif ! on_hdd "$s"; then
+            echo "✅ $(t "swap on disk" "swap su disco") $s: $(t "not on an HDD, kept" "non su HDD, tenuta")"
+            continue
+        elif hibernation_configured; then
+            echo "ℹ️  $(t "swap on HDD $s kept: hibernation is configured (resume=)" "swap su HDD $s tenuta: e' configurata l'ibernazione (resume=)")"
+            continue
+        fi
+        if swap_active "$s"; then
+            if ! swap_fits_in_ram "$s"; then
+                echo "⚠️ $(t "swap on HDD $s: too much in use to turn it off now; run the script again later" \
+                            "swap su HDD $s: troppo usata per spegnerla adesso; rilancia lo script piu' tardi")"
+                continue
+            fi
+            echo "⚙️  $(t "Turning off the swap on HDD" "Spengo la swap su HDD") $s..."
+            sudo swapoff "$s"
+        fi
+        fstab_comment_out "$s"
+        if [ -f "$s" ]; then
+            sudo rm -f "$s"
+            echo "   $(t "file deleted" "file cancellato"): $s"
+        fi
+        echo "✅ $(t "swap on HDD removed" "swap su HDD tolta"): $s"
+        removed=1
+    done < <(disk_swaps)
+    if [ "$removed" -eq 1 ]; then
+        sudo systemctl daemon-reload   # the fstab generator drops the .swap unit
+        # earlyoom works in % of the total swap, which has just changed
+        if systemctl is-active --quiet earlyoom; then sudo systemctl restart earlyoom; fi
+    fi
+}
+
 print_summary() {
-    local kills eo_kills
+    local kills eo_kills s
     echo "------------------------------------------------"
     echo "📋 $(t "MEMORY SUMMARY" "RIEPILOGO MEMORIA")"
     echo "------------------------------------------------"
@@ -233,6 +373,11 @@ print_summary() {
     echo
     t "Active swap (zram must have a higher PRIO than the swap on disk):" "Swap attive (zram deve avere PRIO piu' alta della swap su disco):"; echo
     swapon --show || true
+    while IFS= read -r s; do
+        if [ -n "$s" ] && swap_active "$s" && on_hdd "$s"; then
+            echo "⚠️ $(t "swap on HDD still active" "swap su HDD ancora attiva"): $s"
+        fi
+    done < <(disk_swaps)
     echo
     if is_installed earlyoom; then
         echo "earlyoom: $(systemctl is-active earlyoom 2>/dev/null || t inactive inattivo)"
@@ -279,10 +424,11 @@ ensure_universe
 ensure_notify_script
 ensure_earlyoom
 ensure_zram
+ensure_no_hdd_swap
 ensure_sysctl
 print_summary
 if [ "$NEEDS_REBOOT" -eq 1 ]; then
-    echo "⚠️ $(t "Reboot recommended to turn on zram." "Riavvio consigliato per attivare la zram.")"
+    echo "⚠️ $(t "Reboot recommended: zram turns on or gets its new size." "Riavvio consigliato: la zram si attiva o prende la nuova dimensione.")"
 else
     echo "✅ $(t "Done, no reboot needed." "Fatto, nessun riavvio richiesto.")"
 fi
