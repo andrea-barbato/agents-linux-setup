@@ -400,9 +400,14 @@ v_remote_access() {
 v_agents() {
     local s="$HOME/.claude/settings.json" r v
     intestazione agents "pc server" || return 0
-    strumento claude "Claude Code" claude --version
-    strumento codex "Codex" codex --version
-    strumento agy "agy (Antigravity)" agy --version
+    # each agent only if chosen: zero, one or more of them
+    for r in claude:Claude\ Code codex:Codex agy:agy\ \(Antigravity\); do
+        if [ "$(scelta "agenti.${r%%:*}")" = no ] && ! ha "${r%%:*}"; then
+            v_info "${r#*:}: chosen not to install it" "${r#*:}: scelto di non installarlo"
+        else
+            strumento "${r%%:*}" "${r#*:}" "${r%%:*}" --version
+        fi
+    done
     if ha copilot && [[ "$(readlink -f "$(command -v copilot)")" != *copilot-shim* ]]; then
         v_ok "Copilot CLI: $(copilot --version 2>/dev/null | head -1)"
     elif [ "$(scelta agenti.copilot)" = no ]; then

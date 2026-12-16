@@ -74,7 +74,7 @@ wins).
 | Profile | The PC… | Base sections |
 |---|---|---|
 | `remoto` | works and is reached from the other PCs | base, terminal (session at boot), protections, remote-access (key-only ssh, a way in: the router's VPN such as WireGuard on a FRITZ!Box, Twingate connector or Tailscale; no sleep), agents (Claude Code, Codex, agy, global rules, personal tools) |
-| `postazione` | opens the other PCs | base, terminal (configuration only), remote-access (Twingate/Tailscale clients, NetworkManager's WireGuard, ssh key, remote PC icons) |
+| `postazione` | opens the other PCs | base, terminal (configuration only), remote-access (Twingate/Tailscale clients, NetworkManager's WireGuard, ssh key, remote PC icons), agents (only Claude Code proposed, to ask it for help) |
 | `entrambi` | both | the two lists together |
 
 Extras for everybody: desktop (XFCE, useful with little RAM or if you like it), browser, programs,

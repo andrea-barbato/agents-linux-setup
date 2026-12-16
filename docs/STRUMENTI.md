@@ -22,7 +22,7 @@ Ubuntu le sezioni fuori dal profilo sono extra: chieste con la risposta no.
 | Cosa | A cosa serve | Profilo |
 |---|---|---|
 | **tmux** | gli agent restano vivi quando chiudi il terminale; da remoto ritrovi la stessa griglia; salvata ogni 15 minuti e ripristinata dopo un riavvio ([guida](tmux.md)) | remoto (con la sessione all'avvio), postazione (solo la configurazione) |
-| **Claude Code, Codex, agy** | gli agent | remoto |
+| **Claude Code, Codex, agy** | gli agent: se ne scelgono nessuno, uno o più | remoto (tutti e tre proposti), postazione (proposto Claude Code, per chiedergli aiuto) |
 | **regole globali** (`tools/agent-rules.sh`) | in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`: script e file degli agent in inglese, sudo solo in una finestra tmux, provenienza in fondo alle pull request | remoto |
 | **claude-account** ([agents-account-switcher](https://github.com/andrea-barbato/agents-account-switcher)) | più abbonamenti Claude Code sullo stesso PC, con la stessa cronologia e configurazione | remoto, se c'è Claude |
 | **ricerca nelle chat** ([agents-chat-search](https://github.com/andrea-barbato/agents-chat-search)) | cerca e rilegge le chat di Claude Code, Codex, Copilot e agy dal terminale; la regola della provenienza la usa per trovare la chat | remoto |

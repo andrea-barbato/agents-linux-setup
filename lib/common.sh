@@ -532,13 +532,14 @@ rileva_profilo() {
 }
 
 # A new profile: the answers that came from the old profile's defaults are asked again with the new ones
-# (sections protections and agents, tmux session at boot). The new answers replace the old ones; leaving
+# (section protections, tmux session at boot, Codex, agy, personal tools). The new answers replace the old ones; leaving
 # the remoto part uninstalls nothing (ricorda_come_togliere).
 cambio_profilo() {  # $1 the profile before (empty: first time)
     local vecchio="$1" k nuovo_def riaperte=""
     [ -n "$vecchio" ] && [ "$vecchio" != "$PROFILO" ] || return 0
     if profilo_remoto; then nuovo_def=si; else nuovo_def=no; fi
-    for k in section.protections section.agents terminale.autostart; do
+    # the answers whose default depends on the profile (agents: Claude Code is proposed in every profile)
+    for k in section.protections terminale.autostart agenti.codex agenti.agy agenti.personali; do
         if [ -n "$(scelta "$k")" ] && [ "$(scelta "$k")" != "$nuovo_def" ]; then
             dimentica_scelta "$k"
             riaperte="$riaperte $k"

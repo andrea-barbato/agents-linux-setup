@@ -72,7 +72,7 @@ con la risposta sì, le altre sono **extra** e partono con il no (una risposta g
 | Profilo | Il PC… | Sezioni di base |
 |---|---|---|
 | `remoto` | lavora e lo raggiungi dagli altri PC | base, terminal (sessione all'avvio), protections, remote-access (ssh solo a chiave, una strada per entrare: VPN del router come WireGuard sul FRITZ!Box, connector Twingate o Tailscale; niente sospensione), agents (Claude Code, Codex, agy, regole globali, strumenti personali) |
-| `postazione` | apre gli altri PC | base, terminal (solo la configurazione), remote-access (client Twingate/Tailscale, WireGuard di NetworkManager, chiave ssh, icone dei PC remoti) |
+| `postazione` | apre gli altri PC | base, terminal (solo la configurazione), remote-access (client Twingate/Tailscale, WireGuard di NetworkManager, chiave ssh, icone dei PC remoti), agents (proposto solo Claude Code, per chiedergli aiuto) |
 | `entrambi` | tutte e due le cose | le due liste insieme |
 
 Extra per tutti: desktop (XFCE, utile con poca RAM o se ti piace), browser, programs, remote-desktop.
