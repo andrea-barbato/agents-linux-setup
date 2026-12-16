@@ -73,10 +73,25 @@ if ha npm; then
 fi
 ha claude && { claude update >/dev/null 2>&1 && ok "Claude Code $(claude --version 2>/dev/null)" || avviso "claude update failed" "claude update non riuscito"; }
 ha agy && { agy update >/dev/null 2>&1 && ok "agy $(agy --version 2>/dev/null | head -1)" || avviso "agy update failed" "agy update non riuscito"; }
-if [ "$(scelta agenti.personali)" = si ] && gh auth status >/dev/null 2>&1; then
+# personal tools: only the ones cloned on this PC (git pull + install.sh); one removed is not cloned again
+presenti=()
+for r in "${STRUMENTI_PERSONALI[@]}"; do [ -d "$CARTELLA_CODICE/$r/.git" ] && presenti+=("$r"); done
+if [ "${#presenti[@]}" -gt 0 ]; then
     # shellcheck source=sections/07-agents.sh
     . "$QUI/sections/07-agents.sh"
-    ( set -e; strumenti_personali ) || avviso "personal tools not updated" "strumenti personali non aggiornati"
+    STRUMENTI_PERSONALI=("${presenti[@]}")
+    if gh auth status >/dev/null 2>&1; then
+        ( set -e; strumenti_personali ) || avviso "personal tools not updated" "strumenti personali non aggiornati"
+    else
+        # without gh the public ones still update with git; the private ones need gh auth login
+        for r in "${presenti[@]}"; do
+            if git -C "$CARTELLA_CODICE/$r" pull -q --ff-only 2>/dev/null && [ -f "$CARTELLA_CODICE/$r/install.sh" ]; then
+                (cd "$CARTELLA_CODICE/$r" && bash ./install.sh >/dev/null 2>&1) && ok "$r" || avviso "$r: install.sh failed" "$r: install.sh non riuscito"
+            else
+                avviso "$r: git pull failed (private repository? gh auth login)" "$r: git pull non riuscito (repository privato? gh auth login)"
+            fi
+        done
+    fi
 fi
 
 if ha docker && docker info >/dev/null 2>&1; then
@@ -99,7 +114,8 @@ echo "🪟 5. $(t "tmux and configuration" "tmux e configurazione")..."
 for p in "$HOME"/.tmux/plugins/*/; do
     [ -d "$p/.git" ] && git -C "$p" pull -q --ff-only && ok "plugin $(basename "$p")"
 done
-if [ "$(scelta section.terminal)" = si ]; then
+# only if tmux is still there: the update does not put back what was removed
+if [ "$(scelta section.terminal)" = si ] && ha tmux; then
     if [ "$(scelta terminale.autostart)" = si ]; then modo=--autostart; else modo=--no-autostart; fi
     SUDO_OK="$SUDO_OK" bash "$QUI/tools/tmux.sh" "$modo" | tail -1
 fi
