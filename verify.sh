@@ -247,6 +247,19 @@ v_protections() {
     else
         v_ko "zram off" "zram non attiva"
     fi
+    # swap on a spinning disk: tools/system-memory.sh turns it off (unless hibernation or KEEP_DISK_SWAP=1)
+    local sw src hdd="" cap ram_gb
+    while IFS= read -r sw; do
+        case "$sw" in /dev/zram*|"") continue ;; esac
+        src="$sw"
+        [ -f "$sw" ] && src="$(findmnt -no SOURCE -T "$sw" 2>/dev/null | sed 's/\[.*//')"
+        if [ -b "$src" ] && lsblk -nso TYPE,ROTA "$src" 2>/dev/null | awk '$1 == "disk" && $2 == 1 {f = 1} END {exit !f}'; then
+            hdd="$hdd $sw"
+        fi
+    done < <(swapon --show=NAME --noheadings 2>/dev/null || true)
+    if [ -n "$hdd" ]; then
+        v_warn "swap on HDD:$hdd (tools/system-memory.sh turns it off)" "swap su HDD:$hdd (tools/system-memory.sh la spegne)"
+    fi
     if systemctl is-active --quiet earlyoom 2>/dev/null; then
         v_ok "earlyoom $(t running attivo) ($(grep -oE -- '--prefer [^ ]+' /etc/default/earlyoom 2>/dev/null | head -1 | cut -c1-40)...)"
     else
@@ -255,7 +268,14 @@ v_protections() {
     [ -f /etc/sysctl.d/90-memory-pressure.conf ] && v_ok "memory sysctls (swappiness $(sysctl -n vm.swappiness))" "sysctl della memoria (swappiness $(sysctl -n vm.swappiness))" \
         || v_warn "memory sysctls not configured" "sysctl della memoria non configurati"
     if [ -f "$s" ] && jq -e '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s" >/dev/null 2>&1; then
-        v_ok "Claude Code: $(t "cap per session" "tetto per sessione") $(jq -r '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s")"
+        cap="$(jq -r '.env.CLAUDE_CODE_TOOL_MEMORY_LIMIT' "$s")"
+        ram_gb=$(( ($(awk '/^MemTotal:/{print $2}' /proc/meminfo) + 1048575) / 1048576 ))
+        if [[ "$cap" =~ ^([0-9]+)G$ ]] && [ "${BASH_REMATCH[1]}" -ge "$ram_gb" ]; then
+            v_warn "Claude Code: cap per session $cap, not below the RAM (${ram_gb} GB): it never triggers (tools/agent-memory.sh)" \
+                   "Claude Code: tetto per sessione $cap, non sotto la RAM (${ram_gb} GB): non scatta mai (tools/agent-memory.sh)"
+        else
+            v_ok "Claude Code: $(t "cap per session" "tetto per sessione") $cap"
+        fi
     elif [ "$(scelta protezioni.agenti)" = no ]; then
         v_info "memory defenses for the agents not chosen" "difese di memoria per gli agent non scelte"
     else

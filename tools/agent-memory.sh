@@ -7,16 +7,18 @@
 #   valga per qualunque progetto e worktree.
 #
 # COSA FA (idempotente):
-#   1. ~/.claude/settings.json → env.CLAUDE_CODE_TOOL_MEMORY_LIMIT = max(6G, RAM − riserva del PC),
-#      riserva = un quarto della RAM, minimo 5 GB (16 GB → 11G, 32 GB → 24G, 64 GB → 48G); a mano:
+#   1. ~/.claude/settings.json → env.CLAUDE_CODE_TOOL_MEMORY_LIMIT = RAM − reserve for the PC, reserve =
+#      a quarter of the RAM, at least 5 GB; never below half the RAM, so that small PCs get a cap that
+#      can actually trigger (4 GB → 2G, 8 GB → 4G, 16 GB → 11G, 32 GB → 24G, 64 GB → 48G); by hand:
 #      PC_RESERVE_GB=<GB> ./agent-memory.sh. E env.CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE = all-new.
 #      E' un tetto (cgroup memory.max) PER SESSIONE sui comandi Bash/Monitor di Claude Code: una corsa
 #      fuori controllo resta nella sua sessione e il kernel chiude il processo piu' grosso DI QUELLA
 #      sessione, mai il desktop ne' claude. "all-new" lascia fuori MCP, hook e agent figli.
 #      ⚠️ Vale dal prossimo avvio di claude: le sessioni aperte lo prendono quando le riapri.
 #   2. ~/.claude/hooks/memguard.sh come hook PreToolUse(Bash): prima di un comando pesante (jest,
-#      vitest, yarn/npm/pnpm test|build|dev, tsc, next build) legge MemAvailable; sotto 512 MB lo NEGA
-#      spiegando all'agent cosa fare, sotto 2 GB lo lascia passare con un avviso, altrimenti tace.
+#      vitest, yarn/npm/pnpm test|build|dev, tsc, next build) reads MemAvailable; below 512 MB it DENIES
+#      it, explaining to the agent what to do, below 2 GB it lets it run with a warning, otherwise it
+#      stays silent. On a PC with less than 8 GB the thresholds scale down (RAM/8 and RAM/4).
 #      L'hook viene provato (bash -n + prove) PRIMA di essere registrato: un hook rotto bloccherebbe
 #      ogni comando Bash di ogni sessione.
 #   3. ~/.codex/AGENTS.md: stessa disciplina sui test per Codex (tra marcatori, si aggiorna).
@@ -47,7 +49,11 @@ command -v jq >/dev/null 2>&1 || { echo "❌ $(t "jq is missing" "manca jq") (su
 MEM_TOTAL_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
 RAM_GB=$(( (MEM_TOTAL_KB + 1048575) / 1048576 ))   # per eccesso: MemTotal e' sempre un po' sotto la RAM
 RESERVE_GB="${PC_RESERVE_GB:-$(( RAM_GB / 4 ))}"; [ "$RESERVE_GB" -lt 5 ] && RESERVE_GB=5
-CAP_GB=$(( RAM_GB - RESERVE_GB )); [ "$CAP_GB" -lt 6 ] && CAP_GB=6
+CAP_GB=$(( RAM_GB - RESERVE_GB ))
+# Small PCs: RAM minus 5 GB is little or nothing, and a cap above the RAM never triggers. Half the RAM
+# keeps runaway tests inside the session and leaves the rest to the desktop (4 GB → 2G, 8 GB → 4G).
+[ -z "${PC_RESERVE_GB:-}" ] && [ "$CAP_GB" -lt $(( RAM_GB / 2 )) ] && CAP_GB=$(( RAM_GB / 2 ))
+[ "$CAP_GB" -lt 1 ] && CAP_GB=1
 CAP="${CAP_GB}G"
 
 HOOK_CONTENT=$(cat <<'HOOK_EOF'
@@ -55,13 +61,18 @@ HOOK_CONTENT=$(cat <<'HOOK_EOF'
 # memguard.sh — hook PreToolUse(Bash) di Claude Code, scritto da agents-linux-setup/tools/agent-memory.sh.
 # Ferma i comandi pesanti quando la macchina e' senza memoria, cosi' il kernel non deve chiudere niente.
 # Input: JSON su stdin (tool_input.command). Output: JSON solo quando serve; niente = via libera.
-# Soglie: MEMGUARD_HARD_MB (nega, predefinita 512), MEMGUARD_SOFT_MB (avvisa, predefinita 2048).
-# Prova: echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_FAKE_AVAIL_MB=300 ~/.claude/hooks/memguard.sh
+# Thresholds: MEMGUARD_HARD_MB (deny, default 512), MEMGUARD_SOFT_MB (warn, default 2048); on a PC with
+# less than 8 GB they default to RAM/8 and RAM/4, otherwise a 4 GB PC would get a warning every time.
+# Prova: echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_HARD_MB=512 MEMGUARD_SOFT_MB=2048 MEMGUARD_FAKE_AVAIL_MB=300 ~/.claude/hooks/memguard.sh
 # Qualunque errore interno = via libera (exit 0): un hook rotto NON deve bloccare il lavoro.
 set -u
 trap 'exit 0' ERR
-HARD_MB=${MEMGUARD_HARD_MB:-512}
-SOFT_MB=${MEMGUARD_SOFT_MB:-2048}
+total_mb=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+case "$total_mb" in ''|*[!0-9]*) total_mb=16384 ;; esac
+hard_default=$(( total_mb / 8 )); [ "$hard_default" -gt 512 ] && hard_default=512
+soft_default=$(( total_mb / 4 )); [ "$soft_default" -gt 2048 ] && soft_default=2048
+HARD_MB=${MEMGUARD_HARD_MB:-$hard_default}
+SOFT_MB=${MEMGUARD_SOFT_MB:-$soft_default}
 
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat) || exit 0
@@ -156,13 +167,13 @@ ensure_hook_script() {
 
 selftest_hook() {
     local out
-    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_FAKE_AVAIL_MB=300 "$HOOK")
+    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_HARD_MB=512 MEMGUARD_SOFT_MB=2048 MEMGUARD_FAKE_AVAIL_MB=300 "$HOOK")
     echo "$out" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null || { echo "❌ $(t "hook test: expected deny at 300 MB" "prova dell'hook: atteso deny a 300 MB")"; return 1; }
-    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_FAKE_AVAIL_MB=1500 "$HOOK")
+    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_HARD_MB=512 MEMGUARD_SOFT_MB=2048 MEMGUARD_FAKE_AVAIL_MB=1500 "$HOOK")
     echo "$out" | jq -e '.hookSpecificOutput.additionalContext and (.hookSpecificOutput.permissionDecision == null)' >/dev/null || { echo "❌ $(t "hook test: expected a warning at 1500 MB" "prova dell'hook: atteso avviso a 1500 MB")"; return 1; }
-    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_FAKE_AVAIL_MB=8000 "$HOOK")
+    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"yarn test"}}' | MEMGUARD_HARD_MB=512 MEMGUARD_SOFT_MB=2048 MEMGUARD_FAKE_AVAIL_MB=8000 "$HOOK")
     [ -z "$out" ] || { echo "❌ $(t "hook test: expected silence at 8000 MB" "prova dell'hook: atteso silenzio a 8000 MB")"; return 1; }
-    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"ls -la && git status"}}' | MEMGUARD_FAKE_AVAIL_MB=100 "$HOOK")
+    out=$(echo '{"tool_name":"Bash","tool_input":{"command":"ls -la && git status"}}' | MEMGUARD_HARD_MB=512 MEMGUARD_SOFT_MB=2048 MEMGUARD_FAKE_AVAIL_MB=100 "$HOOK")
     [ -z "$out" ] || { echo "❌ $(t "hook test: a light command must not produce output" "prova dell'hook: un comando leggero non deve produrre output")"; return 1; }
     out=$(echo 'non-json' | "$HOOK")
     [ -z "$out" ] || { echo "❌ $(t "hook test: non-JSON input must stay silent" "prova dell'hook: input non JSON deve tacere")"; return 1; }
