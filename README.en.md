@@ -48,12 +48,12 @@ directory and prints, all together, the commands to send to whoever administers 
 |---|---|---|
 | `base` | pc, server | updates (stays on the same release), git, curl, jq, build-essential, tmux, btop, ..., snap removed if you want (Firefox moves to the Mozilla .deb with its profile) and blocked in apt, GitHub CLI from GitHub's repository, HWE kernel on request |
 | `desktop` | pc | XFCE alongside the existing desktop (on Xubuntu and Mint XFCE only what's missing), Ubuntu-style panel and theme with a copy of the previous one, `~/.xsessionrc` for X11 sessions after GNOME |
-| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository, or snap if you kept it |
+| `browser` | pc | Google Chrome (Google's repository); Firefox `.deb` from Mozilla's repository, or snap if you kept it; Microsoft Edge on request (default: no) |
 | `terminal` | pc, server | tmux: mouse, copy to the clipboard, chat name above each pane, save and restore, session at boot ([guide](docs/tmux.en.md)) |
 | `protections` | pc, server | zram + earlyoom + sysctl; memory cap for each Claude Code session and a hook that stops heavy tests; private folders on request; NVIDIA driver if needed |
 | `remote-access` | pc, server | key-only ssh, Twingate client, safeguards (never killed for lack of memory, reboot after a kernel crash), no suspend on AC power on request, Twingate connector in Docker on request, Tailscale on request; on the pc, icons for remote PCs ([guide](docs/remote-pcs.en.md)) |
 | `agents` | pc, server | Claude Code, Codex, agy, Copilot CLI; Claude Code chats never deleted, status line; on request, the agent tools from GitHub (default answer: no). At the end of setup (and on every `update.sh`) `tools/agent-rules.sh` writes two short rules for all agents into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`: scripts, commands and agent files in English; sudo only in a tmux window where you type the password |
-| `programs` | pc, server | development (Docker, Node with nvm, Python, psql, VS Code), Azure and Kubernetes, office and media, Discord, Bruno or Postman |
+| `programs` | pc, server | Node with nvm always; in groups, each with a list to tick: development (Docker, Python, VS Code), PostgreSQL (psql, pgAdmin), Azure and Kubernetes (Azure CLI, Functions Core Tools, kubectl), office and media (suite, VLC, CopyQ, Timeshift), Discord, Bruno or Postman. On a light PC (8 GB or less, or an HDD) VS Code and the Flathub apps start unticked |
 | `remote-desktop` | server | minimal XFCE + Chrome over VNC (127.0.0.1 only, with an ssh tunnel), `remote-desktop on/off/status` command, skill for the agents |
 
 Where the programs come from: from their makers' official repositories, with the key in

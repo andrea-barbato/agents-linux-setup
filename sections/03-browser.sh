@@ -7,6 +7,7 @@
 # Su Linux Mint Firefox e' gia' un .deb (di Mint): lo lascia com'e'.
 # Le funzioni di Firefox sono in lib/common.sh: le usa anche la sezione base prima di togliere snap.
 # Chrome solo su PC amd64: Google non lo fa per arm64.
+# Microsoft Edge on request (browser.edge, default no: a third browser, ~700 MB), amd64 only.
 # Da sola: ./sections/03-browser.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
 
 # shellcheck source=../lib/common.sh
@@ -33,6 +34,22 @@ installa_chrome() {
     installa_pacchetti google-chrome-stable
     ha google-chrome && ok "Google Chrome: $(google-chrome --version 2>/dev/null)"
     return 0
+}
+
+installa_edge() {
+    if [ "$ARCH" != amd64 ]; then
+        info "Microsoft Edge exists only for amd64: skipping." "Microsoft Edge esiste solo per amd64: salto."
+        return 0
+    fi
+    if installato microsoft-edge-stable; then
+        # come Chrome, il pacchetto tiene aggiornato da solo il suo repository
+        ok "Microsoft Edge already installed" "Microsoft Edge gia' installato"
+        return 0
+    fi
+    if ! grep -rqs 'packages.microsoft.com/repos/edge' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+        aggiungi_repo microsoft-edge https://packages.microsoft.com/keys/microsoft.asc https://packages.microsoft.com/repos/edge stable main amd64
+    fi
+    installa_pacchetti microsoft-edge-stable
 }
 
 installa_firefox() {
@@ -69,15 +86,20 @@ installa_firefox() {
 
 sezione_browser() {
     local chrome firefox
+    migra_scelte_programmi
     installa_chrome
     installa_firefox
+    if [ "$ARCH" = amd64 ] && chiedi_sn browser.edge "Install Microsoft Edge too (a third browser, ~700 MB)?" \
+        "Installare anche Microsoft Edge (un terzo browser, ~700 MB)?" "$(predef_voce - "$(presente01 microsoft-edge-stable)" 1 N)"; then
+        installa_edge
+    fi
     chrome="$(si_no "$(ha google-chrome && echo si || echo no)")"
     if firefox_da_mozilla; then firefox="$(t "Mozilla deb" "deb di Mozilla")"
     elif firefox_snap; then firefox=snap
     elif firefox_deb_vero; then firefox=deb
     else firefox="$(t no no)"
     fi
-    annota "✅ browser: Chrome $chrome, Firefox $firefox"
+    annota "✅ browser: Chrome $chrome, Firefox $firefox, Edge $(si_no "$(installato microsoft-edge-stable && echo si || echo no)")"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

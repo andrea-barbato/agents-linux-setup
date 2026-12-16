@@ -1,13 +1,15 @@
 #!/bin/bash
-# 08-programs.sh — programmi a gruppi, ognuno con la sua domanda (salvata):
-#   sviluppo   Docker CE (repository di Docker) e gruppo docker, Node LTS con nvm + pnpm/yarn
-#              (corepack), Python (pipx, venv), client PostgreSQL (repository PGDG); sul pc anche
-#              VS Code (repository di Microsoft)
-#   microsoft  Azure CLI (repository di Microsoft), Azure Functions Core Tools (npm), kubectl
-#              (pkgs.k8s.io); sul pc anche Microsoft Edge e pgAdmin (repository di pgAdmin)
-#   ufficio    (pc) LibreOffice (apt) o OnlyOffice (Flathub), VLC, CopyQ, Timeshift (apt)
-#   discord    (pc) Discord da Flathub
-#   api        (pc) Bruno (Flathub, predefinito) o Postman (Flathub)
+# 08-programs.sh — programs in groups: one question per group, then a list to tick (every item saved
+# as programmi.<group>.<item>). Node LTS with nvm + pnpm/yarn (corepack) always: the agents need it.
+#   sviluppo   Docker CE (Docker repository) and docker group, Python (pipx, venv); on the pc also
+#              VS Code (Microsoft repository)
+#   database   PostgreSQL client (PGDG repository); on the pc also pgAdmin (pgAdmin repository)
+#   cloud      Azure CLI (Microsoft repository), Azure Functions Core Tools (npm), kubectl (pkgs.k8s.io)
+#   ufficio    (pc) LibreOffice (apt) or OnlyOffice (Flathub); VLC, CopyQ, Timeshift (apt)
+#   discord    (pc) Discord from Flathub
+#   api        (pc) Bruno (Flathub, default) or Postman (Flathub)
+# On a light PC (8 GB or less, or an HDD) VS Code and the Flathub apps start unticked. Unticking
+# something already installed does not remove it. Microsoft Edge is in the browser section.
 # Sul server solo gli strumenti da terminale. Senza sudo: Node, Functions Core Tools e kubectl nella
 # home, il resto all'admin.
 # Da sola: ./sections/08-programs.sh [--ask] [--defaults] [--no-sudo] [--role pc|server] [--lang en|it]
@@ -112,20 +114,32 @@ installa_vscode() {
 }
 
 gruppo_sviluppo() {
-    local vsc=""
-    [ "$RUOLO" = pc ] && vsc=", VS Code"
-    info "Development: Docker, Node (nvm, pnpm, yarn), Python (pipx, venv), PostgreSQL client$vsc." \
-         "Sviluppo: Docker, Node (nvm, pnpm, yarn), Python (pipx, venv), client PostgreSQL$vsc."
-    chiedi_sn programmi.sviluppo "Install the development tools?" "Installare gli strumenti di sviluppo?" S || return 0
-    installa_docker
-    installa_node_e_gestori
-    installa_python
-    installa_psql
-    [ "$RUOLO" = pc ] && installa_vscode
-    annota "✅ programs: development (Docker, Node, Python, psql$vsc)" "✅ programmi: sviluppo (Docker, Node, Python, psql$vsc)"
+    local voci=()
+    chiedi_sn programmi.sviluppo "Install development tools (Docker, Python, VS Code)?" \
+        "Installare strumenti di sviluppo (Docker, Python, VS Code)?" S || return 0
+    voci+=("docker|Docker (containers)|Docker (container)|$(predef_voce programmi.sviluppo "$(presente01 docker)" 0 S)")
+    voci+=("python|Python: pipx, venv|Python: pipx, venv|$(predef_voce programmi.sviluppo "$(presente01 pipx)" 0 S)")
+    [ "$RUOLO" = pc ] && voci+=("vscode|VS Code (~1 GB, heavy on little RAM)|VS Code (~1 GB, pesante con poca RAM)|$(predef_voce programmi.sviluppo "$(presente01 code)" 1 S)")
+    chiedi_lista programmi.sviluppo "Development: what to install?" "Sviluppo: cosa installare?" "${voci[@]}"
+    in_lista docker && installa_docker
+    in_lista python && installa_python
+    in_lista vscode && installa_vscode
+    annota "✅ programs: development (${LISTA_SI[*]:-none})" "✅ programmi: sviluppo (${LISTA_SI[*]:-nessuno})"
 }
 
-# ---------- lavoro con Microsoft e Kubernetes ----------
+gruppo_database() {
+    local voci=()
+    chiedi_sn programmi.database "Install the PostgreSQL tools (psql, pgAdmin)?" \
+        "Installare gli strumenti per PostgreSQL (psql, pgAdmin)?" S || return 0
+    voci+=("psql|PostgreSQL client (psql)|client PostgreSQL (psql)|$(predef_voce programmi.sviluppo "$(presente01 psql)" 0 S)")
+    [ "$RUOLO" = pc ] && voci+=("pgadmin|pgAdmin|pgAdmin|$(predef_voce - "$(presente01 pgadmin4-desktop)" 0 S)")
+    chiedi_lista programmi.database "PostgreSQL: what to install?" "PostgreSQL: cosa installare?" "${voci[@]}"
+    in_lista psql && installa_psql
+    in_lista pgadmin && installa_pgadmin
+    annota "✅ programs: PostgreSQL (${LISTA_SI[*]:-none})" "✅ programmi: PostgreSQL (${LISTA_SI[*]:-nessuno})"
+}
+
+# ---------- cloud: Azure and Kubernetes ----------
 installa_azure_cli() {
     local suite v
     if ha az; then
@@ -198,22 +212,6 @@ installa_kubectl() {
     return 0
 }
 
-installa_edge() {
-    if [ "$ARCH" != amd64 ]; then
-        info "Microsoft Edge exists only for amd64: skipping." "Microsoft Edge esiste solo per amd64: salto."
-        return 0
-    fi
-    if installato microsoft-edge-stable; then
-        # come Chrome, il pacchetto tiene aggiornato da solo il suo repository
-        ok "Microsoft Edge already installed" "Microsoft Edge gia' installato"
-        return 0
-    fi
-    if ! grep -rqs 'packages.microsoft.com/repos/edge' /etc/apt/sources.list /etc/apt/sources.list.d/; then
-        aggiungi_repo microsoft-edge "$MICROSOFT_CHIAVE" https://packages.microsoft.com/repos/edge stable main amd64
-    fi
-    installa_pacchetti microsoft-edge-stable
-}
-
 installa_pgadmin() {
     local suite
     if installato pgadmin4-desktop || installato pgadmin4; then
@@ -233,26 +231,24 @@ installa_pgadmin() {
     installa_pacchetti pgadmin4-desktop
 }
 
-gruppo_microsoft() {
-    local extra=""
-    [ "$RUOLO" = pc ] && extra=", Microsoft Edge, pgAdmin"
-    info "Work with Azure and Kubernetes: Azure CLI, Functions Core Tools, kubectl$extra." \
-         "Lavoro con Azure e Kubernetes: Azure CLI, Functions Core Tools, kubectl$extra."
-    chiedi_sn programmi.microsoft "Install the tools for Azure and Kubernetes?" "Installare gli strumenti per Azure e Kubernetes?" N || return 0
-    installa_azure_cli
-    installa_func
-    installa_kubectl
-    if [ "$RUOLO" = pc ]; then
-        installa_edge
-        installa_pgadmin
-    fi
-    annota "✅ $(t programs programmi): Azure CLI, Functions Core Tools, kubectl$([ "$RUOLO" = pc ] && echo ', Edge, pgAdmin')"
+gruppo_cloud() {
+    local voci=()
+    chiedi_sn programmi.cloud "Install the tools for Azure and Kubernetes?" "Installare gli strumenti per Azure e Kubernetes?" N || return 0
+    voci+=("az|Azure CLI|Azure CLI|$(predef_voce programmi.microsoft "$(presente01 az)" 0 S)")
+    voci+=("func|Azure Functions Core Tools|Azure Functions Core Tools|$(predef_voce programmi.microsoft "$(presente01 func)" 0 S)")
+    voci+=("kubectl|kubectl (Kubernetes)|kubectl (Kubernetes)|$(predef_voce programmi.microsoft "$(presente01 kubectl)" 0 S)")
+    chiedi_lista programmi.cloud "Azure and Kubernetes: what to install?" "Azure e Kubernetes: cosa installare?" "${voci[@]}"
+    in_lista az && installa_azure_cli
+    in_lista func && installa_func
+    in_lista kubectl && installa_kubectl
+    annota "✅ programs: cloud (${LISTA_SI[*]:-none})" "✅ programmi: cloud (${LISTA_SI[*]:-nessuno})"
 }
 
 # ---------- ufficio e media (pc) ----------
 gruppo_ufficio() {
     info "Office and media: office suite, VLC, CopyQ (clipboard history), Timeshift (system snapshots)." \
          "Ufficio e media: suite per ufficio, VLC, CopyQ (cronologia degli appunti), Timeshift (istantanee del sistema)."
+    local voci=() suite
     chiedi_sn programmi.ufficio "Install the office and media programs?" "Installare i programmi per ufficio e media?" S || return 0
     # "nessuna" delle versioni in italiano → none
     if [ "$(scelta programmi.ufficio.suite)" = nessuna ]; then salva_scelta programmi.ufficio.suite none; fi
@@ -264,8 +260,15 @@ gruppo_ufficio() {
         onlyoffice)
             installa_flatpak org.onlyoffice.desktopeditors "OnlyOffice" ;;
     esac
-    installa_se_esistono vlc copyq timeshift
-    annota "✅ programs: office ($RISPOSTA), VLC, CopyQ, Timeshift" "✅ programmi: ufficio ($RISPOSTA), VLC, CopyQ, Timeshift"
+    suite="$RISPOSTA"
+    voci+=("vlc|VLC (video and music)|VLC (video e musica)|$(predef_voce programmi.ufficio "$(presente01 vlc)" 0 S)")
+    voci+=("copyq|CopyQ (clipboard history)|CopyQ (cronologia degli appunti)|$(predef_voce programmi.ufficio "$(presente01 copyq)" 0 S)")
+    voci+=("timeshift|Timeshift (system snapshots)|Timeshift (istantanee del sistema)|$(predef_voce programmi.ufficio "$(presente01 timeshift)" 0 S)")
+    chiedi_lista programmi.ufficio "Office and media: what else?" "Ufficio e media: cos'altro?" "${voci[@]}"
+    local p pacchetti=()
+    for p in vlc copyq timeshift; do in_lista "$p" && pacchetti+=("$p"); done
+    [ "${#pacchetti[@]}" -eq 0 ] || installa_se_esistono "${pacchetti[@]}"
+    annota "✅ programs: office ($suite), ${LISTA_SI[*]:-}" "✅ programmi: ufficio ($suite), ${LISTA_SI[*]:-}"
 }
 
 gruppo_discord() {
@@ -273,7 +276,8 @@ gruppo_discord() {
         ok "Discord already installed (outside Flathub): leaving it" "Discord gia' installato (fuori da Flathub): lo lascio"
         return 0
     fi
-    chiedi_sn programmi.discord "Install Discord (Flathub)?" "Installare Discord (Flathub)?" S || return 0
+    chiedi_sn programmi.discord "Install Discord (Flathub)?" "Installare Discord (Flathub)?" \
+        "$(predef_voce - "$(flatpak info com.discordapp.Discord >/dev/null 2>&1 && echo 1 || echo 0)" 1 S)" || return 0
     installa_flatpak com.discordapp.Discord "Discord"
     annota "✅ programs: Discord (Flathub)" "✅ programmi: Discord (Flathub)"
 }
@@ -283,7 +287,10 @@ gruppo_api() {
          "Client per provare le API: Bruno (open source, collezioni in file di testo nel repository) o Postman."
     # "nessuno" delle versioni in italiano → none
     if [ "$(scelta programmi.api)" = nessuno ]; then salva_scelta programmi.api none; fi
-    chiedi_tra programmi.api "API client?" "Client per le API?" bruno bruno postman none
+    local def=bruno
+    # light PC: no Flathub app by default (Flatpak and its runtimes take several GB)
+    pc_leggero && def=none
+    chiedi_tra programmi.api "API client?" "Client per le API?" "$def" bruno postman none
     case "$RISPOSTA" in
         bruno) installa_flatpak com.usebruno.Bruno "Bruno" ;;
         postman) installa_flatpak com.getpostman.Postman "Postman" ;;
@@ -295,8 +302,16 @@ gruppo_api() {
 sezione_programs() {
     local flatpak_prima=0
     ha flatpak && flatpak_prima=1
+    migra_scelte_programmi
+    if pc_leggero; then
+        info "Light PC (8 GB of RAM or less, or an HDD): the heavy programs start unticked." \
+             "PC leggero (8 GB di RAM o meno, o un HDD): i programmi pesanti partono non spuntati."
+    fi
+    # Node always: Codex and the other agents need it, and pnpm/yarn come with it
+    installa_node_e_gestori
     gruppo_sviluppo
-    gruppo_microsoft
+    gruppo_database
+    gruppo_cloud
     if [ "$RUOLO" = pc ]; then
         gruppo_ufficio
         gruppo_discord
