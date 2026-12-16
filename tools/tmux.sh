@@ -79,7 +79,8 @@ for p in tmux git python3; do command -v "$p" >/dev/null 2>&1 || missing+=("$p")
 if [ ${#missing[@]} -gt 0 ]; then
     if [ "$OS" = Darwin ]; then
         command -v brew >/dev/null 2>&1 || { echo "❌ $(t "Homebrew is missing (https://brew.sh): run mac/setup.sh first." "Manca Homebrew (https://brew.sh): lancia prima mac/setup.sh.")"; exit 1; }
-        brew install tmux git
+        # git is there with the Command Line Tools
+        brew install tmux
     elif has_sudo; then
         sudo apt-get update -q
         sudo apt-get install -y -q tmux git python3

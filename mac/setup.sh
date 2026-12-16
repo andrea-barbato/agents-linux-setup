@@ -105,7 +105,7 @@ ask_choice() {
 
 has() { command -v "$1" >/dev/null 2>&1; }
 cask() {  # $1 Homebrew cask, $2 name to show
-    if brew install --cask "$1" >/dev/null; then ok "$2"; else warn "$2 not installed" "$2 non installato"; fi
+    if brew install --cask "$1"; then ok "$2"; else warn "$2 not installed" "$2 non installato"; fi
 }
 remote_profile()  { [ "$PROFILE" = remoto ] || [ "$PROFILE" = entrambi ]; }
 station_profile() { [ "$PROFILE" = postazione ] || [ "$PROFILE" = entrambi ]; }
@@ -207,12 +207,14 @@ ok "Homebrew: $("$BREW" --version | head -n 1)"
 
 # ---------- 1. base ----------
 title "Base tools" "Strumenti di base"
-step "brew install bash git gh jq tmux node"
-brew install bash git gh jq tmux node >/dev/null || warn "brew install did not finish: see above" "brew install non e' finito: vedi sopra"
+# git comes with the Command Line Tools (/usr/bin/git): Homebrew's git can need a build from source,
+# slow and failing on some Macs, for nothing. Homebrew's output stays visible: a long build looks stuck.
+step "brew install bash gh jq tmux node"
+brew install bash gh jq tmux node || warn "brew install did not finish: see above" "brew install non e' finito: vedi sopra"
 # from here "bash" is the one of Homebrew (the tools of this repository and of the personal tools need bash 4+)
 hash -r
 for c in git gh jq tmux node; do has "$c" && ok "$c: $("$c" --version 2>/dev/null | head -n 1)"; done
-note "✅ base: bash, git, gh, jq, tmux, node"
+note "✅ base: bash, gh, jq, tmux, node (git: Command Line Tools)"
 
 # ---------- 2. tmux ----------
 title "tmux" "tmux"
@@ -288,7 +290,7 @@ if remote_profile; then
             note "ℹ️ $(t "Router: reserve the address ${ip:-?} for this Mac (FRITZ!Box: Home Network > Network > edit > always the same IPv4 address)" "Router: prenota l'indirizzo ${ip:-?} per questo Mac (FRITZ!Box: Rete domestica > Rete > modifica > assegna sempre lo stesso indirizzo IPv4)")" ;;
         tailscale)
             step "brew install --cask tailscale-app"
-            if brew install --cask tailscale-app >/dev/null; then
+            if brew install --cask tailscale-app; then
                 ok "Tailscale: open the app, log in and keep it on at login" "Tailscale: apri l'app, fai l'accesso e lasciala accesa all'avvio"
             else
                 warn "Tailscale not installed" "Tailscale non installato"
