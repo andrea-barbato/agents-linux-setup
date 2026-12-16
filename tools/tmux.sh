@@ -420,7 +420,14 @@ EOF
         else
             echo "ℹ️ $(t "The session starts from the next login." "La sessione parte dal prossimo accesso.")"
         fi
-        echo "ℹ️ $(t "On a Mac the session starts at login: for a Mac reached from remote after a restart, turn on automatic login (System Settings > Users & Groups; not possible with FileVault on)." "Su Mac la sessione parte all'accesso: per un Mac da raggiungere da remoto dopo un riavvio, attiva l'accesso automatico (Impostazioni di Sistema > Utenti e gruppi; non si puo' con FileVault attivo).")"
+        # after a restart the session starts at the first login: what that takes depends on FileVault
+        if fdesetup status 2>/dev/null | grep -q 'FileVault is On'; then
+            echo "ℹ️ $(t "FileVault is on: after a restart the Mac waits for the password before starting; unlocking it is also the login, so the session starts then. Restarting from remote: sudo fdesetup authrestart (the next boot unlocks by itself, once)." \
+                         "FileVault e' attivo: dopo un riavvio il Mac aspetta la password prima di partire; sbloccarlo vale anche come accesso, quindi la sessione parte li'. Riavviare da remoto: sudo fdesetup authrestart (al riavvio si sblocca da solo, una volta).")"
+        else
+            echo "ℹ️ $(t "After a restart the session starts at login: for a Mac reached from remote, turn on automatic login (System Settings > Users & Groups > Automatically log in as)." \
+                         "Dopo un riavvio la sessione parte all'accesso: per un Mac da raggiungere da remoto, attiva l'accesso automatico (Impostazioni di Sistema > Utenti e gruppi > Accesso automatico).")"
+        fi
     else
         echo "ℹ️ $(t "Start at login not installed." "Avvio all'accesso non installato.")"
     fi
