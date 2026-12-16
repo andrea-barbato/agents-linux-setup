@@ -327,11 +327,18 @@ v_remote_access() {
     else
         v_info "ssh server not installed" "server ssh non installato"
     fi
+    # the client is the way OUT: off at boot, a Remote PCs icon turns it on (twingate start)
     if ha twingate; then
         if [ "$(twingate status 2>/dev/null)" = online ]; then
             v_ok "Twingate connected" "Twingate collegato"
+        elif ! grep -qs . /etc/twingate/network.conf; then
+            v_warn "Twingate: network not set up (./login.sh twingate)" "Twingate: rete non configurata (./login.sh twingate)"
+        elif [ "$(cat /etc/twingate/autostart.conf 2>/dev/null)" = 1 ]; then
+            v_warn "Twingate client connects at boot, it is only needed to reach the other PCs (./setup.sh --section remote-access)" \
+                   "il client Twingate si collega all'avvio, serve solo per raggiungere gli altri PC (./setup.sh --section remote-access)"
         else
-            v_warn "Twingate: $(twingate status 2>/dev/null || echo '?') (./login.sh twingate)"
+            v_ok "Twingate client ready: it connects when you open a remote PC" \
+                 "client Twingate pronto: si collega quando apri un PC remoto"
         fi
     else
         v_info "Twingate client not installed" "client Twingate non installato"
@@ -340,6 +347,9 @@ v_remote_access() {
     if ha tailscale; then
         if tailscale status --json 2>/dev/null | grep '"BackendState": *"Running"' >/dev/null; then
             v_ok "Tailscale connected" "Tailscale collegato"
+        elif [ "$(scelta accesso.tailscale-raggiungibile)" = no ] \
+            && tailscale status --json 2>/dev/null | grep '"BackendState": *"Stopped"' >/dev/null; then
+            v_ok "Tailscale logged in, off until you open a remote PC" "Tailscale con l'accesso fatto, spento finche' non apri un PC remoto"
         else
             v_warn "Tailscale: not connected (./login.sh tailscale)" "Tailscale: non collegato (./login.sh tailscale)"
         fi
@@ -354,9 +364,15 @@ v_remote_access() {
                    "protezioni dell'accesso remoto incomplete: $QUI/tools/remote-protections.sh --check"
         fi
     fi
-    if docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
+    # the connector is the way IN: Docker must start at boot. "docker ps" only when Docker is up or
+    # starts at boot, so as not to wake a Docker that starts on demand.
+    if { systemctl is-active --quiet docker 2>/dev/null || systemctl is-enabled --quiet docker.service 2>/dev/null; } \
+        && docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
         c="$(docker ps -a --format '{{.Names}} {{.Status}}' | grep '^twingate-' | head -1)"
         v_ok "Twingate connector: $c" "connector Twingate: $c"
+        systemctl is-enabled --quiet docker.service 2>/dev/null \
+            || v_warn "Docker does not start at boot: the connector stays off after a reboot (sudo systemctl enable docker)" \
+                      "Docker non parte all'avvio: dopo un riavvio il connector resta spento (sudo systemctl enable docker)"
         systemctl --user is-enabled --quiet twingate-connector-watchdog.timer 2>/dev/null \
             && v_ok "connector checked every 5 minutes" "connector controllato ogni 5 minuti" \
             || v_warn "connector check not installed (twingate-connector install-watchdog)" \

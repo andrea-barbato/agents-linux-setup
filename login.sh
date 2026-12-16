@@ -79,9 +79,28 @@ stato_copilot() {
         return 1
     fi
 }
-stato_twingate() { ha twingate && [ "$(twingate status 2>/dev/null)" = online ] && echo "online"; }
+# online, or the network set up (it connects when a remote PC is opened)
+stato_twingate() {
+    ha twingate || return 1
+    if [ "$(twingate status 2>/dev/null)" = online ]; then
+        echo online
+    elif grep -qs . /etc/twingate/network.conf; then
+        t "network $(head -c 60 /etc/twingate/network.conf), connects when needed" "rete $(head -c 60 /etc/twingate/network.conf), si collega quando serve"
+    else
+        return 1
+    fi
+}
 # grep senza -q: con pipefail, un grep che esce prima farebbe fallire tailscale (SIGPIPE)
-stato_tailscale() { ha tailscale && tailscale status --json 2>/dev/null | grep '"BackendState": *"Running"' >/dev/null && t connected collegato; }
+stato_tailscale() {
+    ha tailscale || return 1
+    if tailscale status --json 2>/dev/null | grep '"BackendState": *"Running"' >/dev/null; then
+        t connected collegato
+    elif tailscale status --json 2>/dev/null | grep '"BackendState": *"Stopped"' >/dev/null; then
+        t "logged in, off until needed" "accesso fatto, spento finche' serve"
+    else
+        return 1
+    fi
+}
 cartella_bridge() { echo "$CARTELLA_CODICE/agents-telegram-discord-bridge"; }
 stato_bridge()  {
     local tg=no dc=no
@@ -228,12 +247,14 @@ login_twingate() {
              "Prima configurazione (sudo): il nome della rete e' la parte prima di .twingate.com."
         sudo twingate setup
     fi
-    # all'accensione parte da solo
-    sudo twingate config autostart true >/dev/null 2>&1 || true
+    # not at boot: the client is the way OUT to the other PCs, a Remote PCs icon turns it on
+    sudo twingate config autostart false >/dev/null 2>&1 || true
     info "Connecting WITHOUT sudo: the login arrives in the browser or as a notification." \
          "Collegamento SENZA sudo: l'accesso arriva nel browser o come notifica."
     twingate start || true
     twingate status || true
+    info "At boot Twingate stays off: it connects when you open a remote PC (or with twingate start)." \
+         "All'avvio Twingate resta spento: si collega quando apri un PC remoto (o con twingate start)."
 }
 
 login_tailscale() {
@@ -243,6 +264,10 @@ login_tailscale() {
          "Per un PC che resta a casa: disattiva la scadenza della chiave (Disable key expiry) nella console di amministrazione di Tailscale, se no ogni tanto chiede di rifare l'accesso."
     sudo tailscale up --operator="$USER" || true
     tailscale status || true
+    if [ "$(scelta accesso.tailscale-raggiungibile)" = no ]; then
+        info "At boot Tailscale stays off: it turns on when you open a remote PC (or with tailscale up)." \
+             "All'avvio Tailscale resta spento: si accende quando apri un PC remoto (o con tailscale up)."
+    fi
 }
 
 connector_twingate() {

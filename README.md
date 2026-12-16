@@ -65,6 +65,9 @@ con Node di nvm (Codex, Copilot CLI, Azure Functions Core Tools).
 
 ### Accesso remoto: Tailscale e PC remoti
 
+- **All'avvio** parte solo quello che rende raggiungibile questo PC: ssh, il connector Twingate (con
+  Docker) e Tailscale se scegli di tenerlo raggiungibile. Il collegamento verso gli altri PC (client
+  Twingate, Tailscale altrimenti) si accende quando apri un PC remoto, e l'accesso, se serve, arriva lì.
 - **Tailscale** (a richiesta, risposta predefinita no): un'alternativa a Twingate, comoda tra i tuoi PC.
   Lo installi su tutti e due, fai l'accesso con `./login.sh tailscale` e si trovano per nome: niente
   porte aperte sul router, funziona anche senza IP pubblico.

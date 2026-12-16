@@ -4,6 +4,9 @@
 #   - client Twingate dal repository ufficiale (lo colleghi poi con login.sh);
 #   - a richiesta, Tailscale dal repository ufficiale (chiave controllata con l'impronta; login.sh tailscale):
 #     alternativa a Twingate, comoda tra PC tuoi;
+#   - at boot only what lets the others reach THIS PC (sshd, the Twingate connector and Docker, Tailscale if
+#     this PC is to be reachable). The way OUT to the other PCs (Twingate client, Tailscale otherwise) starts
+#     when needed: a Remote PCs icon turns it on (twingate start, tailscale up).
 #   - protezioni (tools/remote-protections.sh): sshd, rete, Docker e connector mai uccisi per memoria
 #     esaurita; riavvio da solo dopo un crash del kernel; a richiesta, niente sospensione con
 #     l'alimentatore (coperchio e inattivita', per ogni desktop installato);
@@ -84,9 +87,24 @@ PermitRootLogin no"
 }
 
 # ---------- Twingate ----------
+# The client is the way OUT, to the other PCs of the Twingate network: not at boot, a Remote PCs icon
+# turns it on (twingate start) and the login, if needed, comes then. PCs set up before had it at boot.
+twingate_su_richiesta() {
+    ha twingate || return 0
+    [ "$(cat /etc/twingate/autostart.conf 2>/dev/null)" = 1 ] || return 0
+    if [ "$SUDO_OK" = 1 ]; then
+        sudo twingate config autostart false >/dev/null 2>&1 || true
+        ok "Twingate client: no longer at boot, it connects when you open a remote PC" \
+           "Client Twingate: non piu' all'avvio, si collega quando apri un PC remoto"
+    else
+        per_admin "sudo twingate config autostart false   # Twingate client only when needed (agents-linux-setup)"
+    fi
+}
+
 twingate_client() {
     if ha twingate; then
         ok "Twingate client already installed" "Client Twingate gia' installato"
+        twingate_su_richiesta
         return 0
     fi
     info "Twingate client: to reach the other PCs of your Twingate network (and be reached as a client)." \
@@ -98,6 +116,7 @@ twingate_client() {
     # chiave in /etc/apt/keyrings e senza eseguire script scaricati come root.
     aggiungi_repo twingate https://packages.twingate.com/apt/gpg.key https://packages.twingate.com/apt/ "*" "*"
     installa_pacchetti twingate
+    twingate_su_richiesta
     ha twingate && da_fare "Connect Twingate: ./login.sh twingate (sudo twingate setup, then twingate start)" \
                            "Collega Twingate: ./login.sh twingate (sudo twingate setup, poi twingate start)"
     return 0
@@ -113,10 +132,58 @@ vuole_connector() {
 }
 
 # ---------- Tailscale ----------
+# Tailscale is both ways at once: on, this PC is reachable and reaches the others. On the server it stays
+# on at boot; on a pc it is asked (default no): then a unit turns it off at boot, a Remote PCs icon turns
+# it on (tailscale up, no sudo thanks to --operator) and the login stays.
+TAILSCALE_GIU=/etc/systemd/system/tailscale-down-at-boot.service
+tailscale_avvio() {
+    local def=N unit
+    ha tailscale || return 0
+    [ "$RUOLO" = server ] && def=S
+    if chiedi_sn accesso.tailscale-raggiungibile "Tailscale on at boot, so the others can reach this PC?" \
+        "Tailscale acceso all'avvio, cosi' gli altri raggiungono questo PC?" "$def"; then
+        if [ -f "$TAILSCALE_GIU" ]; then
+            if [ "$SUDO_OK" = 1 ]; then
+                sudo systemctl disable --now tailscale-down-at-boot.service >/dev/null 2>&1 || true
+                sudo rm -f "$TAILSCALE_GIU"
+                sudo systemctl daemon-reload
+            else
+                per_admin "sudo systemctl disable tailscale-down-at-boot.service && sudo rm $TAILSCALE_GIU"
+            fi
+        fi
+        ok "Tailscale: on at boot (this PC reachable)" "Tailscale: acceso all'avvio (PC raggiungibile)"
+        return 0
+    fi
+    unit="[Unit]
+Description=Tailscale off at boot: a Remote PCs icon turns it on (agents-linux-setup)
+After=tailscaled.service
+Requires=tailscaled.service
+
+[Service]
+Type=oneshot
+# tailscaled may still be starting: a few tries
+ExecStart=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do $(command -v tailscale) down && exit 0; sleep 2; done; exit 0'
+
+[Install]
+WantedBy=multi-user.target"
+    if [ "$SUDO_OK" != 1 ]; then
+        per_admin "sudo systemctl enable tailscale-down-at-boot.service   # $(t "after writing it: see sections/06-remote-access.sh" "dopo averlo scritto: vedi sections/06-remote-access.sh")"
+        return 0
+    fi
+    if [ "$(cat "$TAILSCALE_GIU" 2>/dev/null)" != "$unit" ]; then
+        printf '%s\n' "$unit" | sudo tee "$TAILSCALE_GIU" >/dev/null
+        sudo systemctl daemon-reload
+    fi
+    sudo systemctl enable tailscale-down-at-boot.service >/dev/null 2>&1
+    ok "Tailscale: off at boot, it turns on when you open a remote PC" \
+       "Tailscale: spento all'avvio, si accende quando apri un PC remoto"
+}
+
 tailscale_client() {
     local suite
     if ha tailscale; then
         ok "Tailscale already installed" "Tailscale gia' installato"
+        tailscale_avvio
         return 0
     fi
     info "Tailscale: another private network, an alternative to Twingate, handy between your own PCs: install it" \
@@ -131,6 +198,7 @@ tailscale_client() {
     fi
     aggiungi_repo tailscale "$TAILSCALE_REPO/$suite.noarmor.gpg" "$TAILSCALE_REPO" "$suite" main "" "$TAILSCALE_IMPRONTA"
     installa_pacchetti tailscale
+    tailscale_avvio
     ha tailscale && da_fare "Connect Tailscale: ./login.sh tailscale (login in the browser)" \
                             "Collega Tailscale: ./login.sh tailscale (accesso nel browser)"
     return 0
@@ -308,6 +376,15 @@ sezione_remote_access() {
     fi
     if [ "$connector" = 1 ] || docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
         installa_strumento twingate-connector
+        # the connector is the way IN to this PC: Docker must start at boot (it may have been made on demand)
+        if ! systemctl is-enabled --quiet docker.service 2>/dev/null; then
+            if [ "$SUDO_OK" = 1 ]; then
+                sudo systemctl enable docker.service containerd.service >/dev/null 2>&1 || true
+                ok "Docker at boot, for the Twingate connector" "Docker all'avvio, per il connector Twingate"
+            else
+                per_admin "sudo systemctl enable docker.service containerd.service   # Twingate connector at boot"
+            fi
+        fi
         if ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^twingate-' >/dev/null; then
             da_fare "Create the Twingate connector: ./login.sh twingate (or twingate-connector create; it asks network and tokens)" \
                     "Crea il connector Twingate: ./login.sh twingate (o twingate-connector create; chiede rete e token)"

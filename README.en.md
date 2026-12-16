@@ -65,6 +65,9 @@ directory (Claude Code, agy); the official kitty, a pinned version checked with 
 
 ### Remote access: Tailscale and remote PCs
 
+- **At boot** only what makes this PC reachable starts: ssh, the Twingate connector (with Docker) and
+  Tailscale if you choose to keep it reachable. The way out to the other PCs (Twingate client,
+  Tailscale otherwise) turns on when you open a remote PC, and the login, if needed, comes then.
 - **Tailscale** (on request, default answer: no): an alternative to Twingate, handy between your own
   PCs. Install it on both, sign in with `./login.sh tailscale` and they find each other by name: no
   ports opened on the router, and it works without a public IP.
