@@ -22,7 +22,7 @@ BLOCK='<!-- agent-rules:start -->
 - Pull requests you open end with two provenance lines:
   `**Provenance** — <Claude Code|Codex|agy> <version> · <model>, effort <level> · account <label> · <hostname> · <date -Is>`
   `chat «<title>» <full session id> · workspace <absolute path> · resume: cd <workspace> && <claude --resume|codex resume|agy --resume> <id>`
-  Session id: `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID` or `$ANTIGRAVITY_CONVERSATION_ID` (if unset: `agent-chat-search current -s <claude|codex|agy> --json`); title: from `agent-chat-search list -a --json`, else leave it out; Claude effort: `$CLAUDE_EFFORT`. Account is a label, never an email: `$CLAUDE_ACCOUNT` (set by claude-account), else `orgName` and `subscriptionType` from `claude auth status`; Codex: `codex login status`; agy: leave it out. On a public repo (`gh repo view --json visibility`) keep only toolchain, version, model, date and session id.
+  Session id: `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID` or `$ANTIGRAVITY_CONVERSATION_ID` (if unset: `agent-chat-search current -s <claude|codex|agy> --json`); title: from `agent-chat-search list -a --json`, else leave it out; Claude effort: `$CLAUDE_EFFORT`. Account is a label, never an email: `$CLAUDE_ACCOUNT` (set by claude-account), else `orgName` and `subscriptionType` from `claude auth status`; Codex: `codex login status`; agy: leave it out. On a public repo (`gh repo view --json visibility`) keep only toolchain, version, model, date, session id and the resume command without the `cd <workspace>` part.
 <!-- agent-rules:end -->'
 
 REMOVE=0
