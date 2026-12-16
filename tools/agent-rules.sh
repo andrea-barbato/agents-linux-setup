@@ -1,5 +1,6 @@
 #!/bin/bash
 # agent-rules.sh — Short global rules for every coding agent on this PC (Claude Code, Codex, agy).
+# Rules: English for scripts and agent files; sudo through tmux; provenance lines in pull requests.
 # Writes the same block, between <!-- agent-rules:start/end --> markers, into:
 #   ~/.claude/CLAUDE.md   (Claude Code)
 #   ~/.codex/AGENTS.md    (Codex)
@@ -18,6 +19,10 @@ BLOCK='<!-- agent-rules:start -->
 ## Global rules
 - Write scripts, commands, file names, code comments and agent files (AGENTS.md, CLAUDE.md) in English. Reply to the user in their language.
 - sudo: you have no terminal for the password, so never ask for it in chat and never use `sudo -S` or askpass. Run the command in a new tmux window (`tmux new-window -t <session>: -n <name> "sudo ... 2>&1 | tee <log>; read"`), tell the user the window name so they type the password there, and read the log afterwards, not the pane. Outside tmux, give the user the command to run.
+- Pull requests you open end with two provenance lines:
+  `**Provenance** — <Claude Code|Codex|agy> <version> · <model>, effort <level> · account <label> · <hostname> · <date -Is>`
+  `chat «<title>» <full session id> · workspace <absolute path> · resume: cd <workspace> && <claude --resume|codex resume|agy --resume> <id>`
+  Session id: `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID` or `$ANTIGRAVITY_CONVERSATION_ID` (if unset: `agent-chat-search current -s <claude|codex|agy> --json`); title: from `agent-chat-search list -a --json`, else leave it out; Claude effort: `$CLAUDE_EFFORT`. Account is a label, never an email: `$CLAUDE_ACCOUNT` (set by claude-account), else `orgName` and `subscriptionType` from `claude auth status`; Codex: `codex login status`; agy: leave it out. On a public repo (`gh repo view --json visibility`) keep only toolchain, version, model, date and session id.
 <!-- agent-rules:end -->'
 
 REMOVE=0
