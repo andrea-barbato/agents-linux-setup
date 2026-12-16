@@ -39,6 +39,8 @@ cd agents-pc-setup && ./mac/setup.sh --profile entrambi
 ```
 
 Installa Homebrew se manca, chiede la lingua e salva le risposte in `~/.config/agents-pc-setup/scelte`.
+Aggiornare, senza domande e solo quello che c'è: `./mac/update.sh` (Homebrew, Codex, Claude Code, agy, gli
+strumenti `agents-*` clonati, tmux e regole globali; gli aggiornamenti di macOS li elenca soltanto).
 
 ## Cosa installare: chiedilo a un agent
 
