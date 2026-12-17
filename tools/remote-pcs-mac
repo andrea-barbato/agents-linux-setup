@@ -846,18 +846,33 @@ scegli_pc() {  # $1 domanda → stampa il PC scelto
     scegli_voce "$1" "${voci[@]}"
 }
 
+cambia_icona_menu() {  # PC — scelta interattiva dell'icona (Annulla = lascia com'e')
+    local pc="$1" key
+    carica "$pc" || return 0
+    echo; echo "$(t "Current icon of $P_NOME:" "Icona attuale di $P_NOME:") ${P_ICONA:+$(icona_etichetta "$P_ICONA")}${P_ICONA:-$(t "(none)" "(nessuna)")}"
+    key="$(scegli_icona)"
+    [ -n "$key" ] || { t "Icon unchanged." "Icona invariata."; echo; pausa; return 0; }
+    icona_valida "$key" || return 0
+    P_ICONA="$key"
+    salva && aggiorna_tutto && echo "✅ $(t "Icon of $P_NOME: $(icona_etichetta "$key")" "Icona di $P_NOME: $(icona_etichetta "$key")")"
+    pausa
+}
+
 menu_principale() {
     local scelta id
     while true; do
         local voci=(add "$(t "Add a PC" "Aggiungi un PC")")
         if [ -n "$(elenco_id)" ]; then
-            voci+=(ports "$(t "Forwarded ports of a PC" "Porte inoltrate di un PC")" remove "$(t "Remove a PC" "Togli un PC")" \
+            voci+=(ports "$(t "Forwarded ports of a PC" "Porte inoltrate di un PC")" \
+                   icon "$(t "Change a PC's icon" "Cambia l'icona di un PC")" \
+                   remove "$(t "Remove a PC" "Togli un PC")" \
                    list "$(t "List of the PCs" "Elenco dei PC")")
         fi
         scelta="$(scegli_voce "$TITOLO — $(t "PCs:" "PC:") $(elenco_id | tr '\n' ' ')" "${voci[@]}")" || return 0
         case "$scelta" in
             add) aggiungi_interattivo ;;
             ports) id="$(scegli_pc "$(t "Ports of which PC?" "Porte di quale PC?")")" && menu_porte "$id" ;;
+            icon) id="$(scegli_pc "$(t "Change the icon of which PC?" "Cambiare l'icona di quale PC?")")" && cambia_icona_menu "$id" ;;
             remove) id="$(scegli_pc "$(t "Which PC do I remove? (the icon and the ssh name; the PC does not change)" \
                                          "Quale PC tolgo? (l'icona e il nome per ssh; il PC non cambia)")")" \
                         && chiedi_sn "$(t "Remove $id?" "Tolgo $id?")" N && togli_pc "$id" ;;
