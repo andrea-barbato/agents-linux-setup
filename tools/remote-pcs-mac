@@ -448,11 +448,43 @@ suggerimento() {
 master_attivo() { "${SSH[@]}" -O check "$1" >/dev/null 2>&1; }
 porta_occupata_qui() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
+# alla prima connessione dall'icona: fa fidare della chiave host del PC e, se la chiave di questo Mac
+# non e' ancora sul PC, offre di copiarla (ssh-copy-id). Cosi' un "add" fatto con la VPN ancora spenta
+# non lascia l'icona a chiedere la password ogni volta. Best-effort: se il PC non si raggiunge, lascia
+# fare a ssh (che mostrera' l'errore vero).
+assicura_accesso() {
+    local pc="$1" out pub
+    out="$("${SSH[@]}" -o BatchMode=yes -o ConnectTimeout=10 -o ClearAllForwardings=yes "$pc" true 2>&1)"
+    [ -z "$out" ] && return 0                            # entra con la chiave: niente da fare
+    if [[ "$out" == *"Host key verification failed"* || "$out" == *"host key is not known"* ]]; then
+        t "First time on $P_NOME: ssh must recognise it. If the fingerprint is the PC's, answer yes." \
+          "Prima volta su $P_NOME: ssh deve riconoscerlo. Se l'impronta e' quella del PC, rispondi yes."; echo
+        "${SSH[@]}" -o ConnectTimeout=15 -o ClearAllForwardings=yes "$pc" true 2>&1 | tail -n 3
+        out="$("${SSH[@]}" -o BatchMode=yes -o ConnectTimeout=10 -o ClearAllForwardings=yes "$pc" true 2>&1)"
+        [ -z "$out" ] && return 0
+    fi
+    if [[ "$out" == *"Permission denied"* ]]; then
+        echo
+        if chiedi_sn "$(t "$P_NOME doesn't know this Mac's key yet. Copy it now (ssh-copy-id asks the PC password once)?" \
+                          "$P_NOME non conosce ancora la chiave di questo Mac. La copio adesso (ssh-copy-id chiede una volta la password del PC)?")" S; then
+            pub="$(chiave_locale)" || return 0
+            if ssh-copy-id -i "$pub" -o ClearAllForwardings=yes "$pc"; then
+                echo "✅ $(t "Key copied: from now on you get in without a password." "Chiave copiata: da ora entri senza password.")"
+            else
+                echo "⚠️ $(t "Key not copied (keys-only PC?): add the line of ~/.ssh/id_ed25519.pub to its authorized_keys from an allowed computer." \
+                             "Chiave non copiata (PC solo-chiavi?): aggiungi la riga di ~/.ssh/id_ed25519.pub al suo authorized_keys da un computer gia' autorizzato.")"
+            fi
+        fi
+    fi
+    return 0
+}
+
 collega() {
     local pc="$1" busy="" p rc
     carica "$pc" || { invio "$(t "Enter to close " "Invio per chiudere ")"; exit 1; }
     accendi_collegamento
     if ! master_attivo "$pc"; then
+        assicura_accesso "$pc"
         for p in $("${SSH[@]}" -G "$pc" 2>/dev/null | awk '/^localforward/ {print $2}'); do
             p="${p##*:}"
             porta_occupata_qui "$p" && busy="$busy $p"
