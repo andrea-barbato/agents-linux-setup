@@ -496,6 +496,23 @@ suggerimento() {
 master_attivo() { "${SSH[@]}" -O check "$1" >/dev/null 2>&1; }
 porta_occupata_qui() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
+# carica la chiave di questo Mac nell'ssh-agent. Se la passphrase e' gia' nel portachiavi del Mac
+# (--apple-use-keychain) entra da sola e in silenzio; se no la chiede una volta nella finestra e la
+# salva. Senza, una chiave con passphrase farebbe fallire la connessione dall'icona (o la richiederebbe
+# a ogni apertura) e il controllo "chiave installata?" darebbe un falso negativo.
+carica_chiave() {
+    ssh-add -l >/dev/null 2>&1 && return 0               # gia' caricata
+    [ -t 0 ] || return 0                                 # senza terminale non possiamo chiedere la passphrase
+    local k
+    for k in "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ecdsa" "$HOME/.ssh/id_rsa"; do
+        [ -f "$k" ] || continue
+        # se la passphrase e' nel portachiavi carica in silenzio, se no la chiede una volta e la salva
+        ssh-add --apple-use-keychain "$k" || true
+        break
+    done
+    return 0
+}
+
 # alla prima connessione dall'icona: fa fidare della chiave host del PC e, se la chiave di questo Mac
 # non e' ancora sul PC, offre di copiarla (ssh-copy-id). Cosi' un "add" fatto con la VPN ancora spenta
 # non lascia l'icona a chiedere la password ogni volta. Best-effort: se il PC non si raggiunge, lascia
@@ -531,6 +548,7 @@ collega() {
     local pc="$1" busy="" p rc
     carica "$pc" || { invio "$(t "Enter to close " "Invio per chiudere ")"; exit 1; }
     accendi_collegamento
+    carica_chiave
     if ! master_attivo "$pc"; then
         assicura_accesso "$pc"
         for p in $("${SSH[@]}" -G "$pc" 2>/dev/null | awk '/^localforward/ {print $2}'); do
