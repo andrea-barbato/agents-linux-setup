@@ -9,8 +9,9 @@
 #   remote-pcs add [INDIRIZZO]     aggiunge un PC e la sua icona. INDIRIZZO: nome, IP, utente@nome,
 #                                  nome:porta o ssh://utente@nome:porta. Senza opzioni chiede tutto.
 #       --name NOME  --user UTENTE  --port PORTA_SSH  --via tailscale|twingate|wireguard|direct
-#       --prefix 1-5  --no-test
+#       --prefix 1-5  --icon CHIAVE (remote-pcs icons: l'elenco)  --no-test
 #   remote-pcs remove PC           toglie il PC e la sua icona
+#   remote-pcs icon PC [CHIAVE]    cambia l'icona dell'app del PC; "remote-pcs icons" le elenca
 #   remote-pcs list                i PC, come ci si arriva e le porte
 #   remote-pcs connect PC          quello che lanciano le icone: accende il collegamento, poi ssh
 #   remote-pcs ports PC            menu delle porte (anche Ctrl+Alt+P nella finestra del PC)
@@ -67,6 +68,48 @@ VIE=(tailscale twingate wireguard direct)
 TITOLO="$(t "Remote PCs" "PC remoti")"
 TASTO_PORTE="ctrl+alt+p"
 SSH=(ssh)
+
+# icone delle .app: .icns gia' presenti su macOS (CoreTypes.bundle). "chiave|etichetta|file".
+ICNS_DIR="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources"
+ICONE=(
+    "blu|iMac blu|com.apple.imac-2021-blue.icns"
+    "verde|iMac verde|com.apple.imac-2021-green.icns"
+    "arancio|iMac arancio|com.apple.imac-2021-orange.icns"
+    "viola|iMac viola|com.apple.imac-2021-purple.icns"
+    "rosso|iMac rosso|com.apple.imac-2021-red.icns"
+    "argento|iMac argento|com.apple.imac-2021-silver.icns"
+    "giallo|iMac giallo|com.apple.imac-2021-yellow.icns"
+    "macbook|MacBook grigio|com.apple.macbook-retina-space-gray.icns"
+    "oro|MacBook oro|com.apple.macbook-retina-gold.icns"
+    "air|MacBook Air|com.apple.macbookair-11-unibody.icns"
+    "server|Mac mini server|com.apple.macmini-server.icns"
+    "router|Router/AirPort|com.apple.airport-extreme.icns"
+)
+ICONA_LANCIATORE="GenericNetworkIcon.icns"               # icona del lanciatore "PC remoti"
+
+icona_chiavi()    { local v; for v in "${ICONE[@]}"; do echo "${v%%|*}"; done; }
+icona_etichetta() { local v; for v in "${ICONE[@]}"; do [ "${v%%|*}" = "$1" ] && { v="${v#*|}"; echo "${v%%|*}"; return; }; done; }
+icona_file()      { local v; for v in "${ICONE[@]}"; do [ "${v%%|*}" = "$1" ] && { echo "$ICNS_DIR/${v##*|}"; return; }; done; }
+icona_valida()    { [ -n "$1" ] && [ -n "$(icona_file "$1")" ]; }
+
+# una chiave icona non ancora usata da altri PC (se sono tutte usate, una a caso). Legge i file con
+# grep, NON con carica: carica sovrascriverebbe i P_* di chi sta aggiungendo il PC.
+icona_libera() {
+    local k usate keys=()
+    usate="$(grep -hs '^icon=' "$DATI"/*.conf 2>/dev/null | cut -d= -f2-)"
+    for k in $(icona_chiavi); do grep -qxF "$k" <<< "$usate" || { echo "$k"; return; }; done
+    while IFS= read -r k; do keys+=("$k"); done < <(icona_chiavi)
+    echo "${keys[$((RANDOM % ${#keys[@]}))]}"
+}
+
+# scelta interattiva dell'icona → stampa la chiave (vuota se annulli: chi chiama mette una libera)
+scegli_icona() {
+    local voci=() k
+    for k in $(icona_chiavi); do voci+=("$k" "$(icona_etichetta "$k")"); done
+    scegli_voce "$(t "Icon for the app (Cancel = a free one at random)" "Icona dell'app (Annulla = una libera a caso)")" "${voci[@]}"
+}
+
+elenco_icone() { local k; for k in $(icona_chiavi); do printf '  %-9s %s\n' "$k" "$(icona_etichetta "$k")"; done; }
 
 err() { echo "❌ $(t "$@")" >&2; }
 die() { err "$@"; exit 1; }
@@ -146,12 +189,12 @@ carica() {
         err "There is no PC \"$1\" (remote-pcs list)." "Non c'e' un PC \"$1\" (remote-pcs list)."
         return 1
     fi
-    P_ID="$1" P_NOME="$1" P_HOST="" P_UTENTE="" P_PORTA=22 P_VIA=direct P_VPN="" P_PREFISSO="" P_FWD=()
+    P_ID="$1" P_NOME="$1" P_HOST="" P_UTENTE="" P_PORTA=22 P_VIA=direct P_VPN="" P_PREFISSO="" P_ICONA="" P_FWD=()
     while IFS= read -r riga || [ -n "$riga" ]; do
         k="${riga%%=*}" v="${riga#*=}"
         case "$k" in
             name) P_NOME="$(pulisci "$v")" ;; host) P_HOST="$v" ;; user) P_UTENTE="$v" ;; port) P_PORTA="$v" ;;
-            via) P_VIA="$v" ;; vpn) P_VPN="$(pulisci "$v")" ;; prefix) P_PREFISSO="$v" ;; forward) P_FWD+=("$v") ;;
+            via) P_VIA="$v" ;; vpn) P_VPN="$(pulisci "$v")" ;; prefix) P_PREFISSO="$v" ;; icon) P_ICONA="$v" ;; forward) P_FWD+=("$v") ;;
         esac
     done < "$f"
     if ! host_valido "$P_HOST" || { [ -n "$P_UTENTE" ] && ! utente_valido "$P_UTENTE"; } || ! porta_valida "$P_PORTA" \
@@ -179,6 +222,7 @@ salva() {
         echo "via=$P_VIA"
         echo "vpn=$P_VPN"
         echo "prefix=$P_PREFISSO"
+        echo "icon=$P_ICONA"
         for fw in ${P_FWD[@]+"${P_FWD[@]}"}; do echo "forward=$fw"; done
     } > "$tmp" && mv "$tmp" "$(file_pc "$P_ID")"
 }
@@ -308,7 +352,10 @@ EOF
 # ---------- icone: una .app per PC ----------
 # NOME_APP per il PC (il nome che hai scelto). Mette l'id in Contents/Resources/remote-pcs.id,
 # cosi' refresh riconosce le sue .app senza toccare le altre applicazioni.
-plist() {  # NOME BUNDLE_ID
+plist() {  # NOME BUNDLE_ID [ICONA_BASENAME]
+    local riga_icona=""
+    [ -n "${3:-}" ] && riga_icona="
+    <key>CFBundleIconFile</key><string>$3</string>"
     cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -323,7 +370,7 @@ plist() {  # NOME BUNDLE_ID
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHighResolutionCapable</key><true/>$riga_icona
 </dict>
 </plist>
 EOF
@@ -332,8 +379,8 @@ EOF
 # scrive una .app: $1 percorso .app, $2 id del PC (vuoto per il lanciatore del menu), resto = comando
 # che l'eseguibile "run" deve lanciare dentro kitty (dopo le opzioni).
 scrivi_app() {
-    local app="$1" id="$2" nome kitty mapriga=""
-    shift 2
+    local app="$1" id="$2" icns="$3" nome kitty mapriga="" iconbase=""
+    shift 3
     nome="$(basename "$app" .app)"
     kitty="$(trova_kitty)"
     # --class/--single-instance/--instance-group sono di Linux/X11: su macOS kitty non li ha (uscirebbe
@@ -341,7 +388,8 @@ scrivi_app() {
     [ -n "$id" ] && mapriga="-o 'map $TASTO_PORTE launch --type=overlay \"$SE\" ports $id'"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    plist "$nome" "$BUNDLE_ID_BASE${id:+.$id}" > "$app/Contents/Info.plist"
+    if [ -n "$icns" ] && [ -f "$icns" ]; then cp "$icns" "$app/Contents/Resources/icon.icns" && iconbase="icon"; fi
+    plist "$nome" "$BUNDLE_ID_BASE${id:+.$id}" "$iconbase" > "$app/Contents/Info.plist"
     printf '%s\n' "$id" > "$app/Contents/Resources/remote-pcs.id"
     {
         echo "#!/bin/bash"
@@ -375,7 +423,7 @@ scrivi_icone() {
     local app id nome presenti=()
     mkdir -p "$APPS"
     # il lanciatore del menu
-    scrivi_app "$APPS/$TITOLO.app" "" "$SE"
+    scrivi_app "$APPS/$TITOLO.app" "" "$ICNS_DIR/$ICONA_LANCIATORE" "$SE"
     for id in $(elenco_id); do presenti+=("$id"); done
     # togli le .app di PC che non ci sono piu'
     for app in "$APPS"/*.app; do
@@ -393,7 +441,7 @@ scrivi_icone() {
         if [ -d "$app" ] && [ "$(app_id "$app" 2>/dev/null)" != "$id" ] && [ -e "$app/Contents/Resources/remote-pcs.id" ]; then
             app="$APPS/$nome ($id).app"
         fi
-        scrivi_app "$app" "$id" "$SE" connect "$id"
+        scrivi_app "$app" "$id" "$(icona_file "$P_ICONA")" "$SE" connect "$id"
     done
 }
 
@@ -833,7 +881,7 @@ suggerimento_indirizzo() {
 }
 
 aggiungi_interattivo() {
-    local via vpn="" indirizzo="" utente nome id pre righe voci=() a h st os scelta
+    local via vpn="" indirizzo="" utente nome id pre icona righe voci=() a h st os scelta
     via="$(scegli_voce "$(t "How do you reach the PC?" "Come arrivi al PC?")" \
         tailscale "Tailscale" \
         twingate "Twingate" \
@@ -866,8 +914,9 @@ aggiungi_interattivo() {
                      "C'e' gia' un PC \"$id\": scegli un altro nome (o toglilo prima).")"
     done
     pre="$(chiedi "$(t "Prefix digit for its ports here, 1-5 (with 2, port 9000 is 29000; empty = same number)" "Cifra davanti alle sue porte qui, 1-5 (con 2 la 9000 e' la 29000; vuota = stesso numero)")" "")"
+    icona="$(scegli_icona)"
     echo
-    aggiungi_pc "$id" "$nome" "$A_HOST" "$utente" "${A_PORTA:-22}" "$via" "$vpn" "$pre" || { pausa; return 1; }
+    aggiungi_pc "$id" "$nome" "$A_HOST" "$utente" "${A_PORTA:-22}" "$via" "$vpn" "$pre" "$icona" || { pausa; return 1; }
     if chiedi_sn "$(t "$nome added. Try to connect now? If needed I copy this Mac's ssh key to the PC." \
                       "$nome aggiunto. Provo a collegarmi adesso? Se serve copio la chiave ssh di questo Mac sul PC.")" S; then
         prova_collegamento "$id" || true
@@ -877,7 +926,7 @@ aggiungi_interattivo() {
     return 0
 }
 
-aggiungi_pc() {  # ID NOME HOST UTENTE PORTA VIA VPN PREFISSO
+aggiungi_pc() {  # ID NOME HOST UTENTE PORTA VIA VPN PREFISSO [ICONA]
     id_valido "$1" || { err "Invalid name for ssh: $1" "Nome non valido per ssh: $1"; return 1; }
     esiste "$1" && { err "There is already a PC \"$1\" (remote-pcs remove $1 to remove it)." \
                          "C'e' gia' un PC \"$1\" (remote-pcs remove $1 per toglierlo)."; return 1; }
@@ -892,10 +941,22 @@ aggiungi_pc() {  # ID NOME HOST UTENTE PORTA VIA VPN PREFISSO
                      "In ~/.ssh/config c'e' gia' un Host $1: per \"ssh $1\" valgono i valori di remote-pcs (vengono prima).")"
     fi
     P_ID="$1" P_NOME="$(pulisci "$2")" P_HOST="$3" P_UTENTE="$4" P_PORTA="$5" P_VIA="$6" P_VPN="$(pulisci "$7")" P_PREFISSO="$8" P_FWD=()
+    P_ICONA=""; icona_valida "${9:-}" && P_ICONA="$9"
+    [ -z "$P_ICONA" ] && P_ICONA="$(icona_libera)"       # skip/non valida → una a caso tra le libere
     [ -n "$P_NOME" ] || P_NOME="$1"
     salva && aggiorna_tutto || return 1
-    echo "✅ $(t "$P_NOME: icon in ~/Applications and \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))" \
-                 "$P_NOME: icona in ~/Applications e \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))")"
+    echo "✅ $(t "$P_NOME: $(icona_etichetta "$P_ICONA") icon in ~/Applications and \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))" \
+                 "$P_NOME: icona $(icona_etichetta "$P_ICONA") in ~/Applications e \"ssh $1\" (${4:+$4@}$3, $(descrivi_via "$6"))")"
+}
+
+# remote-pcs icon PC [KEY] — cambia l'icona di un PC (senza KEY: scelta interattiva, poi refresh)
+icona_cli() {
+    local pc="$1" key="${2:-}"
+    carica "$pc" || exit 1
+    if [ -z "$key" ]; then key="$(scegli_icona)"; [ -z "$key" ] && key="$(icona_libera)"; fi
+    icona_valida "$key" || die "Unknown icon: $key (remote-pcs icons)" "Icona sconosciuta: $key (remote-pcs icons)"
+    P_ICONA="$key"
+    salva && aggiorna_tutto && echo "✅ $(t "Icon of $P_NOME: $(icona_etichetta "$key")" "Icona di $P_NOME: $(icona_etichetta "$key")")"
 }
 
 chiave_locale() {  # stampa la chiave pubblica di questo Mac, creandola se manca
@@ -957,7 +1018,7 @@ togli_pc() {
 }
 
 add_cli() {
-    local indirizzo="" nome="" utente="" porta="" via="" vpn="" pre="" test=1 id
+    local indirizzo="" nome="" utente="" porta="" via="" vpn="" pre="" icona="" test=1 id
     while [ $# -gt 0 ]; do
         case "$1" in
             --name) nome="${2:-}"; shift ;;
@@ -966,6 +1027,7 @@ add_cli() {
             --via) via="${2:-}"; shift ;;
             --vpn) vpn="${2:-}"; shift ;;
             --prefix) pre="${2:-}"; shift ;;
+            --icon) icona="${2:-}"; shift ;;
             --no-test) test=0 ;;
             -*) die "Unknown option: $1 (remote-pcs help)" "Opzione sconosciuta: $1 (remote-pcs help)" ;;
             *) [ -z "$indirizzo" ] || die "One address only, please." "Un indirizzo solo, per favore."; indirizzo="$1" ;;
@@ -981,7 +1043,7 @@ add_cli() {
     analizza_indirizzo "$indirizzo" || die "Invalid address: $indirizzo" "Indirizzo non valido: $indirizzo"
     [ -n "$nome" ] || { nome="${A_HOST%%.*}"; nome="$(tr '[:lower:]' '[:upper:]' <<< "${nome:0:1}")${nome:1}"; }
     id="$(slug "$nome")"
-    aggiungi_pc "$id" "$nome" "$A_HOST" "${utente:-${A_UTENTE:-$USER}}" "${porta:-${A_PORTA:-22}}" "${via:-direct}" "$vpn" "$pre" || exit 1
+    aggiungi_pc "$id" "$nome" "$A_HOST" "${utente:-${A_UTENTE:-$USER}}" "${porta:-${A_PORTA:-22}}" "${via:-direct}" "$vpn" "$pre" "$icona" || exit 1
     if [ "$test" = 1 ] && [ -t 0 ]; then prova_collegamento "$id" || true; fi
 }
 
@@ -1012,7 +1074,7 @@ incolla_immagine() {
 
 aiuto() {
     if [ "$LINGUA" = it ]; then
-        sed -n '2,33p' "$SE" | sed 's/^# \{0,1\}//'
+        sed -n '2,34p' "$SE" | sed 's/^# \{0,1\}//'
     else
         cat <<'EOF'
 remote-pcs (macOS) — app icons that open a kitty window already connected to another PC (in its tmux),
@@ -1022,8 +1084,9 @@ with the forwarded ports picked from a menu.
   remote-pcs add [ADDRESS]       adds a PC and its icon. ADDRESS: name, IP, user@name, name:port
                                  or ssh://user@name:port. Without ADDRESS it asks everything.
       --name NAME  --user USER  --port SSH_PORT  --via tailscale|twingate|wireguard|direct
-      --prefix 1-5  --no-test
+      --prefix 1-5  --icon KEY (remote-pcs icons: the list)  --no-test
   remote-pcs remove PC           removes the PC and its icon
+  remote-pcs icon PC [KEY]       change the PC app icon; "remote-pcs icons" lists them
   remote-pcs list                the PCs, how they are reached and their ports
   remote-pcs connect PC          what the icons run: turns the connection on, then ssh
   remote-pcs ports PC            ports menu (also Ctrl+Alt+P in the PC window)
@@ -1049,6 +1112,8 @@ case "$comando" in
     list) elenco_testo ;;
     connect) [ $# -eq 1 ] || die "Usage: remote-pcs connect PC" "Uso: remote-pcs connect PC"; collega "$1" ;;
     ports) [ $# -ge 1 ] || die "Usage: remote-pcs ports PC [list|add|remove|prefix]" "Uso: remote-pcs ports PC [list|add|remove|prefix]"; porte_cli "$@" ;;
+    icon) [ $# -ge 1 ] || die "Usage: remote-pcs icon PC [KEY] (remote-pcs icons for the list)" "Uso: remote-pcs icon PC [CHIAVE] (remote-pcs icons per l'elenco)"; icona_cli "$@" ;;
+    icons) elenco_icone ;;
     refresh) aggiorna_tutto && echo "✅ $(t "ssh, icons and kitty rewritten" "ssh, icone e kitty riscritti") ($(elenco_id | wc -l | tr -d ' ') PC)." ;;
     paste-image) [ $# -eq 1 ] || die "Usage: remote-pcs paste-image PC" "Uso: remote-pcs paste-image PC"; incolla_immagine "$1" ;;
     help|-h|--help) aiuto ;;
