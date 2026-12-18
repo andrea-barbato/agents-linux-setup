@@ -300,13 +300,6 @@ trova_kitty() {
     fi
 }
 
-# il bundle .app di kitty (per "open -n -a", che apre una finestra nuova a ogni clic dell'icona)
-trova_kitty_app() {
-    [ -d "/Applications/kitty.app" ] && { echo "/Applications/kitty.app"; return; }
-    local b; b="$(risolvi "$(command -v kitty 2>/dev/null)" 2>/dev/null)"
-    case "$b" in */kitty.app/Contents/MacOS/kitty) echo "${b%/Contents/MacOS/kitty}" ;; esac
-}
-
 scrivi_kitty() {
     [ -n "$(trova_kitty)" ] || return 0
     mkdir -p "$KITTY_DIR"
@@ -396,10 +389,10 @@ EOF
 # scrive una .app: $1 percorso .app, $2 id del PC (vuoto per il lanciatore del menu), resto = comando
 # che l'eseguibile "run" deve lanciare dentro kitty (dopo le opzioni).
 scrivi_app() {
-    local app="$1" id="$2" icns="$3" colore="$4" nome kitty_app mapriga="" coloreriga="" iconbase=""
+    local app="$1" id="$2" icns="$3" colore="$4" nome kitty mapriga="" coloreriga="" iconbase=""
     shift 4
     nome="$(basename "$app" .app)"
-    kitty_app="$(trova_kitty_app)"
+    kitty="$(trova_kitty)"
     # --class/--single-instance/--instance-group sono di Linux/X11: su macOS kitty non li ha (uscirebbe
     # con "Unknown flag"). Qui bastano --title, --config, il colore della barra del titolo (per
     # distinguere i PC) e l'override del tasto delle porte.
@@ -413,11 +406,12 @@ scrivi_app() {
     {
         echo "#!/bin/bash"
         echo "# $SCRITTO"
-        if [ -n "$kitty_app" ]; then
-            # "open -n" lancia una finestra kitty NUOVA a ogni clic: senza, macOS riattiverebbe quella
-            # gia' aperta invece di aprirne un'altra. Gli argomenti dopo --args vanno a kitty.
-            printf 'exec /usr/bin/open -n -a %q --args --title %q --config %q %s %s' \
-                "$kitty_app" "$nome" "$KITTY_CONF" "$coloreriga" "$mapriga"
+        if [ -n "$kitty" ]; then
+            # exec del binario di kitty (non "open -a kitty.app"): cosi' durante il lancio la .app mostra
+            # la sua icona. Riaprire la stessa icona riattiva la finestra gia' aperta invece di aprirne
+            # un'altra; per una seconda vista dello stesso PC usa il tmux (Ctrl+b c, o dividi con Ctrl+b %).
+            printf 'exec %q --title %q --config %q %s %s' \
+                "$kitty" "$nome" "$KITTY_CONF" "$coloreriga" "$mapriga"
             printf ' %q' "$@"
             echo
         else
