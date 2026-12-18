@@ -177,6 +177,11 @@ What differs from Ubuntu:
   `~/.ssh/id_ed25519.pub` to its `~/.ssh/authorized_keys` from a computer that's already allowed in.
 - **`Ctrl+V` with an image**: takes the image from the Mac's clipboard (a screenshot) and sends it to the
   PC into `~/.cache/remote-pcs-images/`, pasting its path (Claude Code attaches it).
+- **The PC's folders in Finder**: `remote-pcs mount <pc>` mounts the PC's home as a volume in
+  `~/Remote PCs/<name>` (menu "Remote PCs" → "Open a PC's folders in Finder"); `remote-pcs umount <pc>`
+  unmounts it. It uses **sshfs** with **FUSE-T** (a FUSE with no kernel extension: no kext approval, no
+  reboot), via the PC's ssh alias. Install it once with `brew tap macos-fuse-t/homebrew-cask && brew
+  install fuse-t fuse-t-sshfs`. Drag the mounted folder to the Finder sidebar to keep it handy.
 
 Where the files go (the differences):
 

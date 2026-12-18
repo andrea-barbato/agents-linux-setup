@@ -16,6 +16,8 @@
 #   remote-pcs connect PC          quello che lanciano le icone: accende il collegamento, poi ssh
 #   remote-pcs ports PC            menu delle porte (anche Ctrl+Alt+P nella finestra del PC)
 #   remote-pcs ports PC list | add PORTA_SUL_PC [PORTA_QUI] | remove PORTA_QUI | prefix [1-5]
+#   remote-pcs mount PC [CARTELLA]  monta la cartella del PC in Finder (~/PC remoti/<nome>, sshfs/FUSE-T)
+#   remote-pcs umount PC           la smonta
 #   remote-pcs refresh             riscrive ssh, icone e file di kitty dall'elenco salvato
 #   remote-pcs paste-image PC      per Ctrl+V nelle finestre: un'immagine degli appunti va sul PC
 #
@@ -68,6 +70,7 @@ VIE=(tailscale twingate wireguard direct)
 TITOLO="$(t "Remote PCs" "PC remoti")"
 TASTO_PORTE="ctrl+alt+p"
 SSH=(ssh)
+MOUNT_BASE="$HOME/$TITOLO"                                # dove compaiono le cartelle montate (sshfs)
 
 # icone delle .app: .icns gia' presenti su macOS (CoreTypes.bundle). "chiave|etichetta|file".
 ICNS_DIR="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources"
@@ -877,6 +880,18 @@ cambia_icona_menu() {  # PC — scelta interattiva dell'icona (Annulla = lascia 
     pausa
 }
 
+cartelle_menu() {  # PC — monta o smonta le cartelle in Finder
+    local pc="$1" mp
+    carica "$pc" || return 0
+    mp="$MOUNT_BASE/$P_NOME"
+    if montato "$mp"; then
+        if chiedi_sn "$(t "$P_NOME is mounted. Unmount it?" "$P_NOME e' montato. Lo smonto?")" N; then smonta "$pc"; fi
+    else
+        monta "$pc"
+    fi
+    pausa
+}
+
 menu_principale() {
     local scelta id
     while true; do
@@ -884,6 +899,7 @@ menu_principale() {
         if [ -n "$(elenco_id)" ]; then
             voci+=(ports "$(t "Forwarded ports of a PC" "Porte inoltrate di un PC")" \
                    icon "$(t "Change a PC's icon" "Cambia l'icona di un PC")" \
+                   mount "$(t "Open a PC's folders in Finder" "Apri le cartelle di un PC in Finder")" \
                    remove "$(t "Remove a PC" "Togli un PC")" \
                    list "$(t "List of the PCs" "Elenco dei PC")")
         fi
@@ -892,6 +908,7 @@ menu_principale() {
             add) aggiungi_interattivo ;;
             ports) id="$(scegli_pc "$(t "Ports of which PC?" "Porte di quale PC?")")" && menu_porte "$id" ;;
             icon) id="$(scegli_pc "$(t "Change the icon of which PC?" "Cambiare l'icona di quale PC?")")" && cambia_icona_menu "$id" ;;
+            mount) id="$(scegli_pc "$(t "Open the folders of which PC?" "Aprire le cartelle di quale PC?")")" && cartelle_menu "$id" ;;
             remove) id="$(scegli_pc "$(t "Which PC do I remove? (the icon and the ssh name; the PC does not change)" \
                                          "Quale PC tolgo? (l'icona e il nome per ssh; il PC non cambia)")")" \
                         && chiedi_sn "$(t "Remove $id?" "Tolgo $id?")" N && togli_pc "$id" ;;
@@ -1124,9 +1141,59 @@ incolla_immagine() {
     fi
 }
 
+# ---------- cartelle del PC in Finder (sshfs + FUSE-T) ----------
+# Monta la home del PC come volume, visibile in Finder, in ~/PC remoti/<Nome>. Usa l'alias ssh (chiavi),
+# FUSE-T (niente estensione kernel). sshfs arriva da: brew install fuse-t fuse-t-sshfs.
+trova_sshfs() { command -v sshfs 2>/dev/null; }
+montato()     { mount | grep -qF "$1 ("; }               # $1 = mountpoint
+
+monta() {  # PC [CARTELLA_REMOTA]
+    local pc="$1" sub="${2:-}" mp
+    carica "$pc" || return 1
+    if [ -z "$(trova_sshfs)" ]; then
+        err "sshfs is missing: brew tap macos-fuse-t/homebrew-cask && brew install fuse-t fuse-t-sshfs" \
+            "sshfs non c'e': brew tap macos-fuse-t/homebrew-cask && brew install fuse-t fuse-t-sshfs"
+        return 1
+    fi
+    mp="$MOUNT_BASE/$P_NOME"
+    if montato "$mp"; then
+        echo "ℹ️  $(t "$P_NOME already mounted in $mp" "$P_NOME gia' montato in $mp")"; open "$mp" 2>/dev/null; return 0
+    fi
+    mkdir -p "$mp"
+    accendi_collegamento
+    carica_chiave
+    t "Mounting $P_NOME in $mp..." "Monto $P_NOME in $mp..."; echo
+    if sshfs "$pc:$sub" "$mp" -o volname="$P_NOME",reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,idmap=user 2>&1; then
+        echo "✅ $(t "$P_NOME mounted in $mp (open in Finder; drag it to the sidebar to keep it)" \
+                     "$P_NOME montato in $mp (aprilo in Finder; trascinalo nella barra laterale per tenerlo)")"
+        open "$mp" 2>/dev/null
+    else
+        rmdir "$mp" 2>/dev/null
+        err "Could not mount $P_NOME (is it reachable? ssh $pc)" "Mount di $P_NOME non riuscito (e' raggiungibile? ssh $pc)"
+        return 1
+    fi
+}
+
+smonta() {  # PC
+    local pc="$1" mp
+    carica "$pc" || return 1
+    mp="$MOUNT_BASE/$P_NOME"
+    if ! montato "$mp"; then echo "ℹ️  $(t "$P_NOME is not mounted" "$P_NOME non e' montato")"; return 0; fi
+    # NFS di FUSE-T: se una finestra di Finder lo tiene aperto serve il forzato
+    if umount "$mp" 2>/dev/null || diskutil unmount "$mp" >/dev/null 2>&1 \
+            || diskutil unmount force "$mp" >/dev/null 2>&1 || umount -f "$mp" 2>/dev/null; then
+        rmdir "$mp" 2>/dev/null
+        echo "✅ $(t "$P_NOME unmounted" "$P_NOME smontato")"
+    else
+        err "Could not unmount $mp (close the Finder windows on it, then retry)" \
+            "Smontaggio di $mp non riuscito (chiudi le finestre di Finder su quella cartella e riprova)"
+        return 1
+    fi
+}
+
 aiuto() {
     if [ "$LINGUA" = it ]; then
-        sed -n '2,34p' "$SE" | sed 's/^# \{0,1\}//'
+        sed -n '2,36p' "$SE" | sed 's/^# \{0,1\}//'
     else
         cat <<'EOF'
 remote-pcs (macOS) — app icons that open a kitty window already connected to another PC (in its tmux),
@@ -1143,6 +1210,8 @@ with the forwarded ports picked from a menu.
   remote-pcs connect PC          what the icons run: turns the connection on, then ssh
   remote-pcs ports PC            ports menu (also Ctrl+Alt+P in the PC window)
   remote-pcs ports PC list | add PORT_ON_THE_PC [PORT_HERE] | remove PORT_HERE | prefix [1-5]
+  remote-pcs mount PC [DIR]      mount the PC's folder in Finder (~/Remote PCs/<name>, via sshfs/FUSE-T)
+  remote-pcs umount PC           unmount it
   remote-pcs refresh             rewrites ssh, icons and kitty files from the saved list
   remote-pcs paste-image PC      for Ctrl+V in the windows: an image in the clipboard goes to the PC
 
@@ -1166,6 +1235,8 @@ case "$comando" in
     ports) [ $# -ge 1 ] || die "Usage: remote-pcs ports PC [list|add|remove|prefix]" "Uso: remote-pcs ports PC [list|add|remove|prefix]"; porte_cli "$@" ;;
     icon) [ $# -ge 1 ] || die "Usage: remote-pcs icon PC [KEY] (remote-pcs icons for the list)" "Uso: remote-pcs icon PC [CHIAVE] (remote-pcs icons per l'elenco)"; icona_cli "$@" ;;
     icons) elenco_icone ;;
+    mount) [ $# -ge 1 ] || die "Usage: remote-pcs mount PC [REMOTE_DIR]" "Uso: remote-pcs mount PC [CARTELLA_REMOTA]"; monta "$@" ;;
+    umount|unmount) [ $# -eq 1 ] || die "Usage: remote-pcs umount PC" "Uso: remote-pcs umount PC"; smonta "$1" ;;
     refresh) aggiorna_tutto && echo "✅ $(t "ssh, icons and kitty rewritten" "ssh, icone e kitty riscritti") ($(elenco_id | wc -l | tr -d ' ') PC)." ;;
     paste-image) [ $# -eq 1 ] || die "Usage: remote-pcs paste-image PC" "Uso: remote-pcs paste-image PC"; incolla_immagine "$1" ;;
     help|-h|--help) aiuto ;;
