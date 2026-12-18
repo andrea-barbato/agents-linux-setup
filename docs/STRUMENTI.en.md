@@ -31,7 +31,7 @@ On Ubuntu the sections outside the profile are extras: asked with the answer no.
 | **key-only ssh, no sleep** | the PC stays reachable and awake on mains power | remoto |
 | **way in** | the router's VPN (e.g. WireGuard on a FRITZ!Box: nothing on the PC, only ssh and a fixed address), Twingate connector or Tailscale | remoto |
 | **ssh key, WireGuard/Tailscale/Twingate** | getting into the other PCs | postazione |
-| **Remote PCs** (`remote-pcs`, with kitty) | one icon per PC: opens a terminal already in its tmux, with the forwarded ports ([guide](remote-pcs.en.md)); Ubuntu only for now | postazione |
+| **Remote PCs** (`remote-pcs`, with kitty) | one icon per PC: opens a terminal already in its tmux, with the forwarded ports ([guide](remote-pcs.en.md)). On Ubuntu `.desktop` icons; on macOS `.app` icons in `~/Applications` | postazione |
 
 ## Add if you need it
 
@@ -81,7 +81,7 @@ finds. Then, on Ubuntu:
 | Remote access protections, no sleep | the commands at the top of `tools/remote-protections.sh` (ROLLBACK) |
 | Twingate / Tailscale client | `sudo apt purge twingate` / `sudo apt purge tailscale && sudo rm -f /etc/systemd/system/tailscale-down-at-boot.service` |
 | Twingate connector | `docker rm -f twingate-<name>` and `systemctl --user disable --now twingate-connector-watchdog.timer` |
-| Remote PC icons | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` |
+| Remote PC icons | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` (macOS: `rm ~/.local/bin/remote-pcs` and the `*.app` of remote-pcs in `~/Applications` — each has `Contents/Resources/remote-pcs.id`) |
 | Claude Code | `rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude` |
 | Codex, Copilot CLI, Functions Core Tools | `npm uninstall -g @openai/codex` · `@github/copilot` · `azure-functions-core-tools` |
 | agy sandbox | `sudo rm /etc/sysctl.d/60-agy-userns.conf && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1` |

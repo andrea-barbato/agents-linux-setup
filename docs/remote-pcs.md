@@ -11,6 +11,10 @@ in `~/.local/kitty.app`; sui PC non x86_64 il kitty di Ubuntu), whiptail (i menu
 Sul PC da raggiungere serve il server ssh (sezione `remote-access`). Se ha anche la sessione tmux
 automatica (sezione `terminal`, vedi [tmux.md](tmux.md)), la finestra si apre direttamente nel suo tmux.
 
+> Questa guida descrive la versione Ubuntu. Su **macOS** lo strumento è lo stesso (stessi comandi, stessa
+> configurazione di ssh e stesse porte), ma le icone sono applicazioni `.app` e qualche dettaglio cambia:
+> vedi [§7 macOS](#7-macos).
+
 ## 1. Le icone
 
 - **"PC remoti"**, nel menu delle applicazioni: aggiungi o togli un PC, porte inoltrate, elenco dei PC.
@@ -144,3 +148,49 @@ Per esempio: `remote-pcs add casa.internal --via twingate --name Casa`, poi
 
 I file in `~/.ssh`, le icone e i file di kitty li scrive `remote-pcs`: per cambiare un PC usa i suoi
 comandi; `remote-pcs refresh` li riscrive dall'elenco.
+
+## 7. macOS
+
+Su macOS lo strumento (`tools/remote-pcs-mac`) è il fratello di quello Ubuntu: **stessi comandi, stesso
+`~/.ssh/remote-pcs.conf`, stesse porte e stessa cifra davanti**. Lo installa il profilo `postazione` di
+`./mac/setup.sh` in `~/.local/bin/remote-pcs`; `./mac/update.sh` lo aggiorna e rifà icone e ssh. kitty
+arriva da Homebrew (`brew install --cask kitty`), non da `~/.local/kitty.app`.
+
+Cosa cambia rispetto a Ubuntu:
+
+- **Le icone sono applicazioni `.app` in `~/Applications`**, trovabili da Spotlight (`Cmd+Spazio`),
+  Launchpad e Finder: una app **"PC remoti"** (il menu) e una per ogni PC, con il nome che scegli.
+  **Ogni clic apre una finestra nuova** (le finestre di uno stesso PC che restano aperte si sommano, non
+  si sostituiscono).
+- **Icona scegliibile**: all'`add` scegli un'icona tra una dozzina di icone native di macOS (iMac
+  colorati, MacBook, Mac mini server, router); con lo skip te ne assegna una libera a caso. La cambi dopo
+  dal menu "PC remoti" → "Cambia l'icona di un PC", o con `remote-pcs icon PC [chiave]`
+  (`remote-pcs icons` le elenca; `--icon chiave` su `add`).
+- **I menu si usano da terminale** (niente whiptail): scegli con i numeri. `Ctrl+Alt+P` nella finestra
+  del PC apre lo stesso menu delle porte.
+- **Collegamento / VPN**: Tailscale si accende dalla sua CLI (`tailscale up`); **Twingate e WireGuard su
+  macOS sono app della barra dei menu**, senza CLI, quindi `remote-pcs` ti **ricorda** di accenderle ma
+  non le avvia da solo. Non c'è il collegamento `vpn` di NetworkManager (è di Linux).
+- **Chiavi ssh**: alla connessione `remote-pcs` carica la tua chiave nell'ssh-agent con il **portachiavi
+  del Mac** (`ssh-add --apple-use-keychain`): se la passphrase è nel portachiavi entra in silenzio, se no
+  la chiede una volta nella finestra e la salva. Alla prima connessione accetta la chiave host e, se il PC
+  accetta la password, offre `ssh-copy-id`. Se il PC è **solo-chiavi** (password disattivata), aggiungi la
+  riga di `~/.ssh/id_ed25519.pub` al suo `~/.ssh/authorized_keys` da un computer già autorizzato.
+- **`Ctrl+V` con un'immagine**: prende l'immagine dagli appunti del Mac (uno screenshot) e la manda sul PC
+  in `~/.cache/remote-pcs-images/`, incollandone il percorso (Claude Code la allega).
+- **Cartelle del PC in Finder**: `remote-pcs mount <pc>` monta la home del PC come volume in
+  `~/PC remoti/<Nome>` (menu "PC remoti" → "Apri le cartelle di un PC in Finder"); `remote-pcs umount <pc>`
+  la smonta. Usa **sshfs** con **FUSE-T** (FUSE senza estensione kernel: niente approvazione kext né
+  riavvio), con l'alias ssh del PC. Si installa una volta con `brew tap macos-fuse-t/homebrew-cask && brew
+  install fuse-t fuse-t-sshfs`. Trascina la cartella montata nella barra laterale di Finder per tenerla a
+  portata.
+
+Dove vanno i file (le differenze):
+
+| File | Cosa c'è |
+|---|---|
+| `~/Applications/*.app` | le icone: `PC remoti.app` (il menu) e una `<Nome>.app` per PC; ognuna ha `Contents/Resources/remote-pcs.id` (così `refresh` riconosce le sue senza toccare le altre app) |
+| `~/.config/kitty/remote-pcs.conf` + `remote_pcs_paste.py` | il kitty delle finestre dei PC |
+
+`~/.ssh/remote-pcs.conf` e `~/.config/remote-pcs/` sono uguali a Ubuntu. Per **togliere** tutto:
+`rm ~/.local/bin/remote-pcs` e le `*.app` di remote-pcs in `~/Applications`.

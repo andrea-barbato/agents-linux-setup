@@ -12,6 +12,10 @@ configuration.
 The PC you reach needs the ssh server (`remote-access` section). If it also has the automatic tmux
 session (`terminal` section, see [tmux.en.md](tmux.en.md)), the window opens straight into its tmux.
 
+> This guide describes the Ubuntu version. On **macOS** it's the same tool (same commands, same ssh
+> configuration and same ports), but the icons are `.app` bundles and a few details differ: see
+> [§7 macOS](#7-macos).
+
 ## 1. The icons
 
 - **"Remote PCs"**, in the applications menu: add or remove a PC, forwarded ports, list of the PCs.
@@ -144,3 +148,47 @@ For example: `remote-pcs add home.internal --via twingate --name Home`, then
 
 The files in `~/.ssh`, the icons and the kitty files are written by `remote-pcs`: to change a PC use its
 commands; `remote-pcs refresh` rewrites them from the list.
+
+## 7. macOS
+
+On macOS the tool (`tools/remote-pcs-mac`) is the sibling of the Ubuntu one: **same commands, same
+`~/.ssh/remote-pcs.conf`, same ports and same prefix digit**. The `postazione` profile of
+`./mac/setup.sh` installs it in `~/.local/bin/remote-pcs`; `./mac/update.sh` updates it and rewrites the
+icons and ssh. kitty comes from Homebrew (`brew install --cask kitty`), not from `~/.local/kitty.app`.
+
+What differs from Ubuntu:
+
+- **The icons are `.app` bundles in `~/Applications`**, found from Spotlight (`Cmd+Space`), Launchpad and
+  Finder: one **"Remote PCs"** app (the menu) and one per PC, with the name you choose. **Every click
+  opens a new window** (windows of the same PC add up, they don't replace each other).
+- **Pick an icon**: on `add` you choose an icon from a dozen native macOS icons (coloured iMacs,
+  MacBooks, Mac mini server, router); skipping assigns a free one at random. Change it later from the
+  "Remote PCs" menu → "Change a PC's icon", or with `remote-pcs icon PC [KEY]` (`remote-pcs icons` lists
+  them; `--icon KEY` on `add`).
+- **The menus run from the terminal** (no whiptail): you choose by number. `Ctrl+Alt+P` in the PC window
+  opens the same ports menu.
+- **Connection / VPN**: Tailscale is turned on from its CLI (`tailscale up`); **Twingate and WireGuard on
+  macOS are menu-bar apps**, with no CLI, so `remote-pcs` **reminds** you to turn them on but doesn't
+  start them. There's no NetworkManager `vpn` connection (that's Linux).
+- **ssh keys**: on connect `remote-pcs` loads your key into the ssh-agent using the **macOS Keychain**
+  (`ssh-add --apple-use-keychain`): if the passphrase is in the Keychain it loads silently, otherwise it
+  asks once in the window and saves it. On the first connection it accepts the host key and, if the PC
+  accepts a password, offers `ssh-copy-id`. If the PC is **keys-only** (password off), add the line of
+  `~/.ssh/id_ed25519.pub` to its `~/.ssh/authorized_keys` from a computer that's already allowed in.
+- **`Ctrl+V` with an image**: takes the image from the Mac's clipboard (a screenshot) and sends it to the
+  PC into `~/.cache/remote-pcs-images/`, pasting its path (Claude Code attaches it).
+- **The PC's folders in Finder**: `remote-pcs mount <pc>` mounts the PC's home as a volume in
+  `~/Remote PCs/<name>` (menu "Remote PCs" → "Open a PC's folders in Finder"); `remote-pcs umount <pc>`
+  unmounts it. It uses **sshfs** with **FUSE-T** (a FUSE with no kernel extension: no kext approval, no
+  reboot), via the PC's ssh alias. Install it once with `brew tap macos-fuse-t/homebrew-cask && brew
+  install fuse-t fuse-t-sshfs`. Drag the mounted folder to the Finder sidebar to keep it handy.
+
+Where the files go (the differences):
+
+| File | What's in it |
+|---|---|
+| `~/Applications/*.app` | the icons: `Remote PCs.app` (the menu) and one `<Name>.app` per PC; each has `Contents/Resources/remote-pcs.id` (so `refresh` recognises its own without touching other apps) |
+| `~/.config/kitty/remote-pcs.conf` + `remote_pcs_paste.py` | the kitty of the PC windows |
+
+`~/.ssh/remote-pcs.conf` and `~/.config/remote-pcs/` are the same as on Ubuntu. To **remove** everything:
+`rm ~/.local/bin/remote-pcs` and the `*.app` of remote-pcs in `~/Applications`.

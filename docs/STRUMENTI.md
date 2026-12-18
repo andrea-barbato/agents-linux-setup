@@ -31,7 +31,7 @@ Ubuntu le sezioni fuori dal profilo sono extra: chieste con la risposta no.
 | **ssh solo a chiave, niente sospensione** | il PC resta raggiungibile e acceso con l'alimentatore | remoto |
 | **strada per entrare** | VPN del router (per esempio WireGuard sul FRITZ!Box: sul PC non serve niente, solo ssh e un indirizzo fisso), connector Twingate o Tailscale | remoto |
 | **chiave ssh, WireGuard/Tailscale/Twingate** | entrare negli altri PC | postazione |
-| **PC remoti** (`remote-pcs`, con kitty) | un'icona per ogni PC: apre un terminale già collegato al suo tmux, con le porte inoltrate ([guida](remote-pcs.md)); per ora solo su Ubuntu | postazione |
+| **PC remoti** (`remote-pcs`, con kitty) | un'icona per ogni PC: apre un terminale già collegato al suo tmux, con le porte inoltrate ([guida](remote-pcs.md)). Su Ubuntu icone `.desktop`; su macOS icone `.app` in `~/Applications` | postazione |
 
 ## Da aggiungere se ti serve
 
@@ -82,7 +82,7 @@ Poi, su Ubuntu:
 | Protezioni dell'accesso remoto, niente sospensione | i comandi in testa a `tools/remote-protections.sh` (ROLLBACK) |
 | Client Twingate / Tailscale | `sudo apt purge twingate` / `sudo apt purge tailscale && sudo rm -f /etc/systemd/system/tailscale-down-at-boot.service` |
 | Connector Twingate | `docker rm -f twingate-<nome>` e `systemctl --user disable --now twingate-connector-watchdog.timer` |
-| Icone dei PC remoti | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` |
+| Icone dei PC remoti | `rm ~/.local/bin/remote-pcs ~/.local/share/applications/remote-pcs*.desktop` (macOS: `rm ~/.local/bin/remote-pcs` e le `*.app` di remote-pcs in `~/Applications` — ognuna ha `Contents/Resources/remote-pcs.id`) |
 | Claude Code | `rm -f ~/.local/bin/claude && rm -rf ~/.local/share/claude` |
 | Codex, Copilot CLI, Functions Core Tools | `npm uninstall -g @openai/codex` · `@github/copilot` · `azure-functions-core-tools` |
 | Sandbox di agy | `sudo rm /etc/sysctl.d/60-agy-userns.conf && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1` |

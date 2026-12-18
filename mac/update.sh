@@ -131,6 +131,11 @@ if has tmux; then
         bash "$QUI/tools/tmux.sh" --no-autostart | tail -n 1
     fi
 fi
+# remote-pcs: only where it is already installed; rewrites its icons and ssh configuration
+if [ -e "$HOME/.local/bin/remote-pcs" ]; then
+    ln -sf "$QUI/tools/remote-pcs-mac" "$HOME/.local/bin/remote-pcs"
+    bash "$QUI/tools/remote-pcs-mac" refresh >/dev/null 2>&1 && ok "remote-pcs: icons and ssh rewritten" "remote-pcs: icone e ssh riscritti"
+fi
 bash "$QUI/tools/agent-rules.sh" | sed 's/^/   /'
 
 # ---------- 6. macOS ----------

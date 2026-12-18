@@ -6,7 +6,8 @@
 #               FRITZ!Box: nothing to install here; or Tailscale) and the personal tools (claude-account,
 #               chat search, Telegram/Discord bridge, codex-autoresume)
 #   postazione  from this Mac you open the other PCs: ssh key, the client of their network (WireGuard,
-#               Tailscale, Twingate), kitty. The remote PCs open with ssh (remote-pcs for macOS: later)
+#               Tailscale, Twingate), kitty, remote-pcs (one app icon per PC: a kitty window already in
+#               the PC's tmux over ssh, with the forwarded ports)
 #   entrambi    both
 # Every answer is saved in ~/.config/agents-pc-setup/scelte and not asked again (--ask asks again).
 # Written for the bash 3.2 of macOS: lib/common.sh (apt, systemd, bash 4) is for Ubuntu.
@@ -415,7 +416,12 @@ if station_profile; then
     if ask_yn postazione.twingate "Twingate client?" "Client Twingate?" N; then
         cask twingate Twingate
     fi
-    note "ℹ️ $(t "Open a remote PC: ssh user@pc (its tmux session opens by itself). remote-pcs for macOS: coming" "Aprire un PC remoto: ssh utente@pc (la sua sessione tmux si apre da sola). remote-pcs per macOS: in arrivo")"
+    # remote-pcs: one app icon per PC, opens a kitty window already in the PC's tmux (ssh), with the
+    # forwarded ports. In ~/.local/bin as "remote-pcs"; the icons go in ~/Applications.
+    ln -sf "$QUI/tools/remote-pcs-mac" "$HOME/.local/bin/remote-pcs"
+    bash "$QUI/tools/remote-pcs-mac" refresh >/dev/null 2>&1 || true
+    ok "remote-pcs: $(t "the \"Remote PCs\" icon adds a PC; one icon per PC opens its terminal" "l'icona \"PC remoti\" aggiunge un PC; un'icona per PC ne apre il terminale")"
+    note "ℹ️ $(t "Remote PCs: the \"Remote PCs\" app (or remote-pcs) adds a PC; each PC gets an icon in ~/Applications. ssh user@pc works too." "PC remoti: l'app \"PC remoti\" (o remote-pcs) aggiunge un PC; ogni PC ha un'icona in ~/Applications. Funziona anche ssh utente@pc.")"
 fi
 
 title "Summary" "Riepilogo"
