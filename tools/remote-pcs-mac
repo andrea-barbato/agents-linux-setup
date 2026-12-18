@@ -84,8 +84,11 @@ ICONE=(
     "air|MacBook Air|com.apple.macbookair-11-unibody.icns"
     "server|Mac mini server|com.apple.macmini-server.icns"
     "router|Router/AirPort|com.apple.airport-extreme.icns"
+    "rete|Rete (globo)|GenericNetworkIcon.icns"
+    "macpro|Mac Pro|com.apple.macpro-2019.icns"
+    "studio|Mac Studio|com.apple.macstudio.icns"
 )
-ICONA_LANCIATORE="GenericNetworkIcon.icns"               # icona del lanciatore "PC remoti"
+ICONA_LANCIATORE="InternetLocation.icns"                 # icona del lanciatore "PC remoti" (globo)
 
 icona_chiavi()    { local v; for v in "${ICONE[@]}"; do echo "${v%%|*}"; done; }
 icona_etichetta() { local v; for v in "${ICONE[@]}"; do [ "${v%%|*}" = "$1" ] && { v="${v#*|}"; echo "${v%%|*}"; return; }; done; }
@@ -118,6 +121,7 @@ icona_colore() {
         viola) echo "#8e44ad" ;; rosso) echo "#c0392b" ;; argento) echo "#7f8c8d" ;;
         giallo) echo "#c8a415" ;; macbook) echo "#4a4f54" ;; oro) echo "#b8860b" ;;
         air) echo "#5f6b76" ;; server) echo "#2c3e50" ;; router) echo "#148f77" ;;
+        rete) echo "#2a7bde" ;; macpro) echo "#3a3f44" ;; studio) echo "#6b7177" ;;
     esac
 }
 
