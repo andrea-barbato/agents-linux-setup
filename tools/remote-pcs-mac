@@ -341,7 +341,7 @@ def handle_result(args, answer, target_window_id, boss):
         return
     argv = list(w.child.argv)
     # solo le finestre aperte da "remote-pcs connect PC"; nelle altre Ctrl+V resta Ctrl+V
-    if len(argv) < 3 or os.path.basename(argv[0]) != "remote-pcs" or argv[1] != "connect":
+    if len(argv) < 3 or os.path.basename(argv[0]) not in ("remote-pcs", "remote-pcs-mac") or argv[1] != "connect":
         w.write_to_child(b"\\x16")
         return
     pc = argv[2]
