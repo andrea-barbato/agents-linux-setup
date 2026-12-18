@@ -62,6 +62,8 @@ APPS="$HOME/Applications"
 KITTY_DIR="$CONF_HOME/kitty"
 KITTY_CONF="$KITTY_DIR/remote-pcs.conf"
 PASTE_KITTEN="$KITTY_DIR/remote_pcs_paste.py"
+ICON_WATCHER="$KITTY_DIR/remote_pcs_icon.py"
+ICON_MAP="$KITTY_DIR/remote-pcs-icons.map"
 BUNDLE_ID_BASE="dev.agents-pc-setup.remote-pcs"
 SCRITTO="Scritto da remote-pcs (agents-pc-setup): \"remote-pcs refresh\" lo riscrive."
 VIE=(tailscale twingate wireguard direct)
@@ -315,6 +317,80 @@ paste_actions replace-dangerous-control-codes
 term xterm-256color
 update_check_interval 0
 macos_quit_when_last_window_closed yes
+# all'apertura imposta l'icona del Dock di questa istanza con quella del PC (ogni finestra PC e'
+# un'istanza kitty separata, grazie a "open -n")
+watcher $ICON_WATCHER
+EOF
+    # mappa chiave-icona → file .icns, letta dal watcher
+    : > "$ICON_MAP"
+    local v
+    for v in "${ICONE[@]}"; do printf '%s\t%s\n' "${v%%|*}" "$ICNS_DIR/${v##*|}"; done > "$ICON_MAP"
+    cat > "$ICON_WATCHER" <<EOF
+# $SCRITTO
+# Watcher di kitty: all'apertura di una finestra "remote-pcs connect PC" imposta l'icona del Dock di
+# questa istanza kitty con l'icona scelta per quel PC (letta da ~/.config/remote-pcs/PC.conf + la mappa
+# remote-pcs-icons.map). Ogni finestra PC e' un'istanza separata (open -n), quindi ognuna ha la sua.
+import os
+
+try:
+    from kitty.fast_data_types import cocoa_set_app_icon
+except Exception:
+    cocoa_set_app_icon = None
+
+CONF = os.path.expanduser("~/.config/remote-pcs")
+MAP = os.path.expanduser("~/.config/kitty/remote-pcs-icons.map")
+_done = set()
+
+
+def _icon_for(pc):
+    key = ""
+    try:
+        with open(os.path.join(CONF, pc + ".conf")) as f:
+            for line in f:
+                if line.startswith("icon="):
+                    key = line[5:].strip()
+    except Exception:
+        return None
+    if not key:
+        return None
+    try:
+        with open(MAP) as f:
+            for line in f:
+                k, _, path = line.rstrip("\n").partition("\t")
+                if k == key:
+                    return path
+    except Exception:
+        pass
+    return None
+
+
+def _ensure(window):
+    if cocoa_set_app_icon is None or window is None:
+        return
+    wid = getattr(window, "id", None)
+    if wid in _done:
+        return
+    try:
+        argv = list(window.child.argv)
+    except Exception:
+        return
+    if len(argv) < 3 or os.path.basename(argv[0]) != "remote-pcs" or argv[1] != "connect":
+        return
+    _done.add(wid)
+    icon = _icon_for(argv[2])
+    if icon and os.path.exists(icon):
+        try:
+            cocoa_set_app_icon(icon)
+        except Exception:
+            pass
+
+
+def on_resize(boss, window, data):
+    _ensure(window)
+
+
+def on_focus_change(boss, window, data):
+    _ensure(window)
 EOF
     cat > "$PASTE_KITTEN" <<EOF
 # $SCRITTO
