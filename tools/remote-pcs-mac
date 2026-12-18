@@ -62,8 +62,6 @@ APPS="$HOME/Applications"
 KITTY_DIR="$CONF_HOME/kitty"
 KITTY_CONF="$KITTY_DIR/remote-pcs.conf"
 PASTE_KITTEN="$KITTY_DIR/remote_pcs_paste.py"
-ICON_WATCHER="$KITTY_DIR/remote_pcs_icon.py"
-ICON_MAP="$KITTY_DIR/remote-pcs-icons.map"
 BUNDLE_ID_BASE="dev.agents-pc-setup.remote-pcs"
 SCRITTO="Scritto da remote-pcs (agents-pc-setup): \"remote-pcs refresh\" lo riscrive."
 VIE=(tailscale twingate wireguard direct)
@@ -112,6 +110,16 @@ scegli_icona() {
 }
 
 elenco_icone() { local k; for k in $(icona_chiavi); do printf '  %-9s %s\n' "$k" "$(icona_etichetta "$k")"; done; }
+
+# colore della barra del titolo della finestra, per distinguere i PC a colpo d'occhio (dall'icona scelta)
+icona_colore() {
+    case "$1" in
+        blu) echo "#2a7bde" ;; verde) echo "#1f8b4c" ;; arancio) echo "#d35400" ;;
+        viola) echo "#8e44ad" ;; rosso) echo "#c0392b" ;; argento) echo "#7f8c8d" ;;
+        giallo) echo "#c8a415" ;; macbook) echo "#4a4f54" ;; oro) echo "#b8860b" ;;
+        air) echo "#5f6b76" ;; server) echo "#2c3e50" ;; router) echo "#148f77" ;;
+    esac
+}
 
 err() { echo "❌ $(t "$@")" >&2; }
 die() { err "$@"; exit 1; }
@@ -317,80 +325,6 @@ paste_actions replace-dangerous-control-codes
 term xterm-256color
 update_check_interval 0
 macos_quit_when_last_window_closed yes
-# all'apertura imposta l'icona del Dock di questa istanza con quella del PC (ogni finestra PC e'
-# un'istanza kitty separata, grazie a "open -n")
-watcher $ICON_WATCHER
-EOF
-    # mappa chiave-icona → file .icns, letta dal watcher
-    : > "$ICON_MAP"
-    local v
-    for v in "${ICONE[@]}"; do printf '%s\t%s\n' "${v%%|*}" "$ICNS_DIR/${v##*|}"; done > "$ICON_MAP"
-    cat > "$ICON_WATCHER" <<EOF
-# $SCRITTO
-# Watcher di kitty: all'apertura di una finestra "remote-pcs connect PC" imposta l'icona del Dock di
-# questa istanza kitty con l'icona scelta per quel PC (letta da ~/.config/remote-pcs/PC.conf + la mappa
-# remote-pcs-icons.map). Ogni finestra PC e' un'istanza separata (open -n), quindi ognuna ha la sua.
-import os
-
-try:
-    from kitty.fast_data_types import cocoa_set_app_icon
-except Exception:
-    cocoa_set_app_icon = None
-
-CONF = os.path.expanduser("~/.config/remote-pcs")
-MAP = os.path.expanduser("~/.config/kitty/remote-pcs-icons.map")
-_done = set()
-
-
-def _icon_for(pc):
-    key = ""
-    try:
-        with open(os.path.join(CONF, pc + ".conf")) as f:
-            for line in f:
-                if line.startswith("icon="):
-                    key = line[5:].strip()
-    except Exception:
-        return None
-    if not key:
-        return None
-    try:
-        with open(MAP) as f:
-            for line in f:
-                k, _, path = line.rstrip("\n").partition("\t")
-                if k == key:
-                    return path
-    except Exception:
-        pass
-    return None
-
-
-def _ensure(window):
-    if cocoa_set_app_icon is None or window is None:
-        return
-    wid = getattr(window, "id", None)
-    if wid in _done:
-        return
-    try:
-        argv = list(window.child.argv)
-    except Exception:
-        return
-    if len(argv) < 3 or os.path.basename(argv[0]) != "remote-pcs" or argv[1] != "connect":
-        return
-    _done.add(wid)
-    icon = _icon_for(argv[2])
-    if icon and os.path.exists(icon):
-        try:
-            cocoa_set_app_icon(icon)
-        except Exception:
-            pass
-
-
-def on_resize(boss, window, data):
-    _ensure(window)
-
-
-def on_focus_change(boss, window, data):
-    _ensure(window)
 EOF
     cat > "$PASTE_KITTEN" <<EOF
 # $SCRITTO
@@ -462,12 +396,14 @@ EOF
 # scrive una .app: $1 percorso .app, $2 id del PC (vuoto per il lanciatore del menu), resto = comando
 # che l'eseguibile "run" deve lanciare dentro kitty (dopo le opzioni).
 scrivi_app() {
-    local app="$1" id="$2" icns="$3" nome kitty_app mapriga="" iconbase=""
-    shift 3
+    local app="$1" id="$2" icns="$3" colore="$4" nome kitty_app mapriga="" coloreriga="" iconbase=""
+    shift 4
     nome="$(basename "$app" .app)"
     kitty_app="$(trova_kitty_app)"
     # --class/--single-instance/--instance-group sono di Linux/X11: su macOS kitty non li ha (uscirebbe
-    # con "Unknown flag"). Qui bastano --title, --config e l'override del tasto delle porte.
+    # con "Unknown flag"). Qui bastano --title, --config, il colore della barra del titolo (per
+    # distinguere i PC) e l'override del tasto delle porte.
+    [ -n "$colore" ] && coloreriga="-o macos_titlebar_color=$colore"
     [ -n "$id" ] && mapriga="-o 'map $TASTO_PORTE launch --type=overlay \"$SE\" ports $id'"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -480,8 +416,8 @@ scrivi_app() {
         if [ -n "$kitty_app" ]; then
             # "open -n" lancia una finestra kitty NUOVA a ogni clic: senza, macOS riattiverebbe quella
             # gia' aperta invece di aprirne un'altra. Gli argomenti dopo --args vanno a kitty.
-            printf 'exec /usr/bin/open -n -a %q --args --title %q --config %q %s' \
-                "$kitty_app" "$nome" "$KITTY_CONF" "$mapriga"
+            printf 'exec /usr/bin/open -n -a %q --args --title %q --config %q %s %s' \
+                "$kitty_app" "$nome" "$KITTY_CONF" "$coloreriga" "$mapriga"
             printf ' %q' "$@"
             echo
         else
@@ -508,7 +444,7 @@ scrivi_icone() {
     local app id nome presenti=()
     mkdir -p "$APPS"
     # il lanciatore del menu
-    scrivi_app "$APPS/$TITOLO.app" "" "$ICNS_DIR/$ICONA_LANCIATORE" "$SE"
+    scrivi_app "$APPS/$TITOLO.app" "" "$ICNS_DIR/$ICONA_LANCIATORE" "" "$SE"
     for id in $(elenco_id); do presenti+=("$id"); done
     # togli le .app di PC che non ci sono piu'
     for app in "$APPS"/*.app; do
@@ -526,7 +462,7 @@ scrivi_icone() {
         if [ -d "$app" ] && [ "$(app_id "$app" 2>/dev/null)" != "$id" ] && [ -e "$app/Contents/Resources/remote-pcs.id" ]; then
             app="$APPS/$nome ($id).app"
         fi
-        scrivi_app "$app" "$id" "$(icona_file "$P_ICONA")" "$SE" connect "$id"
+        scrivi_app "$app" "$id" "$(icona_file "$P_ICONA")" "$(icona_colore "$P_ICONA")" "$SE" connect "$id"
     done
 }
 
